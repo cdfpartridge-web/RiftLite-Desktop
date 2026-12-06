@@ -1,4 +1,16 @@
 import { normalizeLegendName } from "./legendNames.js";
+import { piltoverDeckId, piltoverDeckUrl } from "./piltoverDeckUrl.js";
+
+export function deckSourceUrlKey(source: string): string {
+  const id = piltoverDeckId(source);
+  return id ? piltoverDeckUrl(id) : source;
+}
+
+export function deckImportErrorMessage(error: unknown, fallback = "The deck could not be imported. Check your link or list and try again."): string {
+  const message = error instanceof Error ? error.message : "";
+  return message.replace(/^Error invoking remote method 'decks:(?:import(?:-text)?|refresh)':\s*/i, "")
+    .replace(/^(?:Error|TypeError):\s*/i, "").trim() || fallback;
+}
 
 /** Content matching is for offering import choices, never for merging stats identities. */
 export function deckContentFingerprint(snapshot: Record<string, unknown>): string {

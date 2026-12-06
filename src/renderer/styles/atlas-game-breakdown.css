@@ -1,0 +1,115 @@
+/* Match review uses two independently scrollable columns when both fit. */
+.atlas-game-log-dialog:has([data-review]) {
+  width: min(1420px, calc(100vw - 40px));
+}
+.atlas-game-log-dialog[open] { display: flex; flex-direction: column; }
+.atlas-game-log-heading { flex: none; }
+.atlas-game-log-content { min-height: 0; }
+.atlas-game-log-content[data-review] { max-height: none; height: min(790px, calc(100dvh - 168px)); }
+.atlas-review-layout { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.atlas-review-layout[data-split="true"] { display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr); gap: 19px; }
+.atlas-review-log, .atlas-review-insights { min-height: 0; min-width: 0; }
+.atlas-review-log { display: flex; flex-direction: column; gap: 9px; }
+.atlas-review-log-title { margin: 0 0 2px; color: #e9f3fb; font-size: 17px; }
+.atlas-game-log-entries { flex: 1; }
+.atlas-review-insights { overflow: auto; overscroll-behavior: contain; padding-right: 13px; border-right: 1px solid #2b4052; scrollbar-gutter: stable; }
+.atlas-review-switch { display: none; }
+.atlas-review-pending { padding: 20px 24px; display: grid; justify-items: start; gap: 10px; }
+.atlas-review-pending p { margin: 0; color: #b6c9da; font-size: 14px; }
+.atlas-review-selection { flex-shrink: 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; border-left: 3px solid #e4be80; background: #25303b; padding: 9px 12px; border-radius: 0 5px 5px 0; }
+.atlas-review-selection > div { min-width: 0; }
+.atlas-review-selection strong, .atlas-review-selection small { display: block; overflow-wrap: anywhere; }
+.atlas-review-selection strong { font-size: 13px; color: #ffe1ac; }
+.atlas-review-selection small { font-size: 11px; color: #c7d5e1; }
+.atlas-game-log-entries [data-highlighted="true"] .atlas-game-log-line { box-shadow: inset 3px 0 #edc989; background: #403a2e; color: #ffebcc; }
+.atlas-breakdown { --gb-line: #32465a; --gb-muted: #aabed0; --gb-cyan: #80dacf; --gb-gold: #e8ba79; color: #e9f2fa; }
+.atlas-breakdown h3, .atlas-breakdown h4, .atlas-breakdown p, .atlas-breakdown dl { margin: 0; }
+.breakdown-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.breakdown-heading > svg { color: #8096a8; }
+.breakdown-heading span { color: var(--gb-cyan); letter-spacing: .12em; font-weight: 700; font-size: 10px; }
+.breakdown-heading h3 { font-size: 24px; line-height: 1.2; color: #f5f9fc; letter-spacing: -.035em; }
+.atlas-breakdown .breakdown-coverage { margin-top: 6px; color: #e6c78f; font-size: 12px; }
+.breakdown-chart-heading { margin: 18px 0 5px; }
+.atlas-breakdown h4 { font-size: 15px; color: #e5eff8; }
+.breakdown-score-legend { display: flex; gap: 8px 17px; flex-wrap: wrap; margin-bottom: 9px; }
+.breakdown-score-legend span { display: inline-flex; gap: 5px; align-items: center; color: #c1d2e1; font-size: 12px; overflow-wrap: anywhere; }
+.breakdown-score-legend b { font-size: 15px; font-variant-numeric: tabular-nums; color: #f2f7fb; }
+.breakdown-score-legend i { width: 16px; border-top: 3px solid var(--gb-cyan); }
+.breakdown-score-legend i[data-side="1"] { border-top: 3px dashed var(--gb-gold); }
+.breakdown-graph { display: grid; grid-template-columns: 20px minmax(0, 1fr); grid-template-rows: 135px auto; padding: 4px 15px 0 0; }
+.breakdown-yaxis { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; color: var(--gb-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.breakdown-plot { position: relative; cursor: pointer; }
+.breakdown-opposing-dot { position: absolute; width: 5px; height: 5px; transform: translate(-50%, -50%); pointer-events: none; background: var(--gb-gold); }
+.breakdown-plot > svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.breakdown-gridline { stroke: var(--gb-line); stroke-width: 1; }
+.breakdown-focusline { stroke: #abbdcd; stroke-dasharray: 2 3; }
+.breakdown-score-line { stroke-linejoin: round; stroke-width: 2.6; }
+.breakdown-score-line.side-0 { stroke: var(--gb-cyan); }
+.breakdown-score-line.side-1 { stroke: var(--gb-gold); stroke-dasharray: 6 3; }
+.atlas-breakdown .breakdown-score-hit { position: absolute; width: 19px; height: 22px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 2px; transform: translate(-50%, -50%); background: transparent; }
+.breakdown-score-hit span { width: 5px; height: 5px; border-radius: 50%; background: var(--gb-cyan); }
+.breakdown-score-hit:hover span, .breakdown-score-hit[data-selected] span { box-shadow: 0 0 0 3px #143e3f; background: #c5fff7; }
+.breakdown-xaxis, .breakdown-pins { grid-column: 2; height: 21px; position: relative; }
+.breakdown-xaxis span { position: absolute; transform: translateX(-50%); top: 3px; font-size: 11px; color: var(--gb-muted); }
+.atlas-breakdown .breakdown-pins button { position: absolute; display: inline-flex; align-items: center; gap: 1px; transform: translateX(-50%); min-width: 20px; padding: 1px; border: 0; background: transparent; color: var(--gb-gold); font-size: 11px; }
+.breakdown-caption, .breakdown-empty, .breakdown-count { font-size: 12px; line-height: 1.5; color: var(--gb-muted); }
+.breakdown-chart > .breakdown-caption { margin-top: 4px; }
+.breakdown-rows, .breakdown-totals { padding: 0; }
+.breakdown-sections, .breakdown-filters, .atlas-review-switch { flex-wrap: wrap; }
+.breakdown-sections { display: flex; gap: 2px; margin: 15px 0 12px; border-bottom: 1px solid var(--gb-line); }
+.atlas-breakdown .breakdown-sections button { display: inline-flex; align-items: center; gap: 5px; padding: 8px 7px; border-radius: 4px 4px 0 0; border: 0; border-bottom: 2px solid transparent; font-size: 12px; font-weight: 650; background: transparent; color: var(--gb-muted); }
+.atlas-breakdown .breakdown-sections button[aria-pressed="true"] { border-bottom-color: var(--gb-cyan); color: #9feee1; background: #1c313e; }
+.breakdown-details { display: grid; gap: 8px; align-content: start; }
+.breakdown-filters { display: flex; gap: 5px; }
+.atlas-breakdown .breakdown-filters button, .atlas-review-switch button { padding: 5px 9px; border: 1px solid #3c5367; border-radius: 5px; background: #152638; color: #c2d3e4; font-size: 12px; }
+.atlas-breakdown .breakdown-filters button[aria-pressed="true"], .atlas-review-switch button[aria-pressed="true"] { color: #c4f4e8; border-color: #57928b; background: #1c383a; }
+.atlas-breakdown button:focus-visible, .atlas-review-switch button:focus-visible { outline: 2px solid #eac78c; outline-offset: 2px; z-index: 2; }
+.breakdown-query { display: flex; gap: 8px; align-items: center; color: var(--gb-muted); font-size: 12px; }
+.breakdown-query input { min-width: 0; flex: 1; padding: 7px 9px; font-size: 12px; }
+.breakdown-hand-tools { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.breakdown-hand-tools .breakdown-query { flex:1 1 170px; }
+.breakdown-order { display:flex; gap:6px; align-items:center; color:var(--gb-muted); font-size:12px; }
+.breakdown-order select { color:#deebf3; background:#162636; border:1px solid #3c5367; padding:5px; font:inherit; }
+.breakdown-hand-card { flex:1; }
+.breakdown-hand-span { position:relative; max-width:240px; height:4px; margin:6px 0; border-radius:2px; background:#2a3d4f; }
+.breakdown-hand-span span { position:absolute; height:100%; min-width:2px; border-radius:2px; background:var(--gb-cyan); }
+.breakdown-rows { margin: 0; list-style: none; }
+.breakdown-rows > li { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 1px solid #2b3d4d; }
+.breakdown-rows > li > div { min-width: 0; }
+.breakdown-rows strong, .breakdown-rows small { display: block; overflow-wrap: anywhere; }
+.breakdown-rows strong { font-size: 13px; line-height: 1.45; font-weight: 600; }
+.breakdown-rows small { color: var(--gb-muted); font-size: 12px; line-height: 1.5; }
+.breakdown-rows small + small { margin-top: 2px; }
+.breakdown-note-text { white-space: pre-wrap; }
+.atlas-breakdown .breakdown-moment { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; flex-shrink: 0; color: var(--gb-cyan); font-size: 12px; white-space: nowrap; border: 0; background: transparent; padding: 2px; }
+.breakdown-moment:hover, .breakdown-more:hover { text-decoration: underline; }
+.breakdown-hand-anchors { display: flex; flex-wrap: wrap; gap: 8px; }
+.breakdown-duration, .breakdown-when { font-size: 12px; color: #d7c8aa; text-align: right; }
+.atlas-breakdown .breakdown-more { justify-self: start; background: transparent; color: var(--gb-cyan); border: 0; font-size: 13px; padding: 4px 0; }
+.breakdown-more span { color: var(--gb-muted); }
+.breakdown-totals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.breakdown-totals > div { padding: 9px; border: 1px solid #314458; border-radius: 6px; background: #172738; }
+.breakdown-totals dt { font-size: 11px; color: var(--gb-muted); }
+.breakdown-totals dd { margin: 0; color: #e7f5f5; font-size: 18px; font-variant-numeric: tabular-nums; }
+@media(max-width:920px) {
+  .atlas-review-layout[data-split="true"] { display: flex; }
+  .atlas-review-layout[data-split="true"][data-view="log"] .atlas-review-insights,
+  .atlas-review-layout[data-split="true"][data-view="breakdown"] .atlas-review-log { display: none; }
+  .atlas-review-layout > section { flex: 1; }
+  .atlas-review-insights { border-right: 0; padding-right: 3px; }
+  .atlas-review-switch { display: flex; gap: 5px; }
+}
+@media(max-width:600px) {
+  .atlas-game-log-dialog:has([data-review]) { width: calc(100vw - 16px); }
+  .atlas-game-log-content[data-review] { height: calc(100dvh - 144px); max-height: none; }
+  .breakdown-totals { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .breakdown-graph { grid-template-rows: 105px auto; }
+}
+@media(max-height:580px) {
+  .atlas-game-log-heading { padding-block: 9px; }
+  .atlas-game-log-heading h2 { font-size: 19px; margin-block: 2px; }
+  .atlas-game-log-content { padding-block: 8px; gap: 6px; }
+  .atlas-game-log-content[data-review] { height: calc(100dvh - 118px); }
+  .atlas-review-log { overflow: auto; }
+}
+

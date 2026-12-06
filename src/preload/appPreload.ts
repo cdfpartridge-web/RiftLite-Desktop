@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type {
+  AtlasBreakdownReady,
   AtlasKnownOpponentHandState,
   BrowserInfo,
   BattlefieldOption,
@@ -34,12 +35,14 @@ import type {
 } from "../shared/types.js";
 
 const api: RiftLiteApi = {
+  localScorepadPreview: process.argv.includes("--riftlite-scorepad-preview"),
   getSettings: () => ipcRenderer.invoke("settings:get") as Promise<UserSettings>,
   saveSettings: (settings) => ipcRenderer.invoke("settings:save", settings) as Promise<UserSettings>,
   clearEnhancedInsightsData: () => ipcRenderer.invoke("insights:clear-data") as ReturnType<RiftLiteApi["clearEnhancedInsightsData"]>,
   updateRawCaptureSettings: (settings, expectedAccountUid) => ipcRenderer.invoke("settings:raw-capture:update", settings, expectedAccountUid) as Promise<UserSettings>,
   setWebReplayDiscordShareHub: (hubId, selected) => ipcRenderer.invoke("settings:web-replay-discord-hub:set", hubId, selected) as Promise<UserSettings>,
   getCaptureHealth: () => ipcRenderer.invoke("capture:health:get") as Promise<CaptureHealth>,
+  getAtlasBreakdownPreview: (id) => ipcRenderer.invoke("atlas:game-breakdown-preview", id),
   getGamePlatformSwitchStatus: () => ipcRenderer.invoke("capture:platform-switch-status"),
   forceCaptureReview: (platform) => ipcRenderer.invoke("capture:force-review", platform) as Promise<MatchDraft | null>,
   dismissMatchReview: () => ipcRenderer.invoke("capture:dismiss-review") as Promise<void>,
@@ -73,7 +76,8 @@ const api: RiftLiteApi = {
   importDeckPackage: () => ipcRenderer.invoke("decks:package:import") as ReturnType<RiftLiteApi["importDeckPackage"]>,
   exportDeckPackageText: (deckId, notebook) => ipcRenderer.invoke("decks:package:export-text", deckId, notebook) as ReturnType<RiftLiteApi["exportDeckPackageText"]>,
   importDeckPackageText: (text) => ipcRenderer.invoke("decks:package:import-text", text) as ReturnType<RiftLiteApi["importDeckPackageText"]>,
-  exportDeckPrepPdf: (deckId, notebook) => ipcRenderer.invoke("decks:prep:export-pdf", deckId, notebook) as ReturnType<RiftLiteApi["exportDeckPrepPdf"]>,
+  getDeckChecklist: deckId => ipcRenderer.invoke("decks:checklist", deckId) as ReturnType<RiftLiteApi["getDeckChecklist"]>,
+  exportDeckPrepPdf: (deckId, notebook, checklistPrints) => ipcRenderer.invoke("decks:prep:export-pdf", deckId, notebook, checklistPrints) as ReturnType<RiftLiteApi["exportDeckPrepPdf"]>,
   writeClipboardText: (text) => ipcRenderer.invoke("clipboard:write-text", text) as ReturnType<RiftLiteApi["writeClipboardText"]>,
   getActiveDeckPrep: (opponentLegend) => ipcRenderer.invoke("decks:prep:get-active", opponentLegend) as ReturnType<RiftLiteApi["getActiveDeckPrep"]>,
   getDeckTrackerState: () => ipcRenderer.invoke("deck-tracker:get-state") as Promise<DeckTrackerState>,
@@ -130,7 +134,7 @@ const api: RiftLiteApi = {
   appendReplayVideoChunk: (sessionId: string, chunk: ArrayBuffer) => ipcRenderer.invoke("replays:video:chunk", sessionId, chunk) as Promise<void>,
   finishReplayVideoCapture: (sessionId: string, options: ReplayVideoFinalizeOptions) => ipcRenderer.invoke("replays:video:finish", sessionId, options) as Promise<ReplayVideoAsset>,
   mergeReplayVideos: (segments, options) => ipcRenderer.invoke("replays:video:merge", segments, options) as ReturnType<RiftLiteApi["mergeReplayVideos"]>,
-  attachReplayVideo: (matchId: string, video: ReplayVideoAsset) => ipcRenderer.invoke("replays:video:attach", matchId, video) as Promise<ReplayRecord | null>,
+  attachReplayVideo: (matchId, video, flags) => ipcRenderer.invoke("replays:video:attach", matchId, video, flags) as Promise<ReplayRecord | null>,
   discardReplayVideo: (video: ReplayVideoAsset) => ipcRenderer.invoke("replays:video:discard", video) as Promise<void>,
   deleteReplayVideoByMatch: (matchId: string) => ipcRenderer.invoke("replays:video:delete-by-match", matchId) as Promise<void>,
   saveReplayVideoKeyframe: (options: ReplayVideoKeyframeOptions) => ipcRenderer.invoke("replays:video:keyframe", options) as Promise<ReplayScreenshotFrame>,
@@ -252,6 +256,7 @@ const api: RiftLiteApi = {
   chooseReplayDirectory: () => ipcRenderer.invoke("replays:choose-directory") as Promise<UserSettings>,
   openReplayDirectory: () => ipcRenderer.invoke("replays:open-directory") as Promise<void>,
   openExternalResource: (url: string) => ipcRenderer.invoke("external:open", url) as Promise<void>,
+  getCoachDirectory: () => ipcRenderer.invoke("coaches:directory"),
   setWindowFullscreen: (enabled) => ipcRenderer.invoke("window:fullscreen", enabled) as Promise<boolean>,
   getWindowFullscreen: () => ipcRenderer.invoke("window:fullscreen:get") as Promise<boolean>,
   onWindowFullscreenChanged: (callback) => {
@@ -276,6 +281,11 @@ const api: RiftLiteApi = {
     const listener = (_event: Electron.IpcRendererEvent, payload: MatchDraft) => callback(payload);
     ipcRenderer.on("match:draft", listener);
     return () => ipcRenderer.removeListener("match:draft", listener);
+  },
+  onAtlasBreakdownReady: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, ready: AtlasBreakdownReady) => callback(ready);
+    ipcRenderer.on("atlas:game-breakdown-ready", listener);
+    return () => ipcRenderer.removeListener("atlas:game-breakdown-ready", listener);
   },
   onMatchUpdated: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, payload: MatchDraft) => callback(payload);

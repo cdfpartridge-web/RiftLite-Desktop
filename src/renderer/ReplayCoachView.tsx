@@ -230,7 +230,7 @@ export function ReplayCoachView({ replays, matches, decks, onOpenReplay, onNavig
           {moments.map((item, index) => <option key={item.id} value={item.id}>{index + 1}. {dateLabel(item.capturedAt)} · {item.deckName} · vs {item.opponentLegend} · {item.title}{item.timeMs !== undefined ? ` · ${timeLabel(item.timeMs)}` : ""}</option>)}
         </select></label>}
       </> : <div className="rc-empty rc-panel"><BookOpen size={28} /><h3>{allMoments.length ? "You're caught up for now" : "Start with a replay worth reviewing"}</h3>
-        <p>{allMoments.length ? "Your saved reflections and practice cues are in the journal below." : "Save a local replay, then mark a decision or add a review note. Coach will bring the recorded moment here."}</p>
+        <p>{allMoments.length ? "Your saved reflections and practice cues are in the journal below." : "Bookmark a play during a game or add a review note to a saved replay, and you can revisit that moment here."}</p>
         <div className="rc-actions"><button className="rc-button rc-primary" onClick={() => onNavigate("replays")}>Open replays <ArrowRight size={14} /></button>
           {skipped.length > 0 && <button className="rc-button" onClick={() => setSkipped([])}>Show skipped moments</button>}</div></div>}
     </>}

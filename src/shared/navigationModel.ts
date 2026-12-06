@@ -1,6 +1,7 @@
 export const ACTIVE_VIEWS = [
   "home",
   "new-player",
+  "coaches",
   "play",
   "insights",
   "scorepad",
@@ -109,7 +110,8 @@ export const PRIMARY_NAVIGATION = [
   NAVIGATION_DISCLOSURES.review,
   NAVIGATION_DISCLOSURES.prepare,
   NAVIGATION_DISCLOSURES.community,
-  { kind: "route", id: "new-player", label: "Learn Riftbound", target: { view: "new-player" } }
+  { kind: "route", id: "new-player", label: "Learn Riftbound", target: { view: "new-player" } },
+  { kind: "route", id: "coaches", label: "Coaches", target: { view: "coaches" } }
 ] as const satisfies readonly PrimaryNavigationEntry[];
 
 export const UTILITY_NAVIGATION_ITEMS = [
@@ -126,7 +128,7 @@ export interface NavigationContext {
 }
 
 export type NavigationOwner =
-  | { readonly kind: "primary"; readonly itemId: "home" | "new-player" | "play" | "insights" }
+  | { readonly kind: "primary"; readonly itemId: "home" | "new-player" | "coaches" | "play" | "insights" }
   | { readonly kind: "disclosure"; readonly disclosureId: NavigationDisclosureId; readonly itemId: string }
   | { readonly kind: "utility"; readonly itemId: "overlay" | "recording-sharing" | "account-integrations" | "settings" };
 
@@ -136,6 +138,8 @@ export function navigationOwner(context: NavigationContext): NavigationOwner {
       return { kind: "primary", itemId: "home" };
     case "new-player":
       return { kind: "primary", itemId: "new-player" };
+    case "coaches":
+      return { kind: "primary", itemId: "coaches" };
     case "play":
       return { kind: "primary", itemId: "play" };
     case "insights":

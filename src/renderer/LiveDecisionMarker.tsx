@@ -1,9 +1,21 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { Flag, GripVertical } from "lucide-react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { Bookmark, Check, GripVertical } from "lucide-react";
 import { useOwnedPointerGesture } from "./useOwnedPointerGesture";
 import { DEFAULT_MARKER_POSITION, LIVE_DECISION_MARKER_POSITION_KEY, markerPixels, markerPositionAt, parseMarkerPosition, type MarkerBounds, type MarkerPosition } from "./liveDecisionMarkerPosition";
 
-export function LiveDecisionMarker({ onMark }: { onMark: () => void }) {
+type LiveDecisionMarkerProps = {
+  onMark: () => string | null;
+  onNoteChange: (bookmarkId: string, note: string) => void;
+  onSavePractice?: (bookmarkId: string, note: string) => boolean;
+  onReturnToGame: () => void;
+};
+
+export function LiveDecisionMarker({ onMark, onNoteChange, onSavePractice, onReturnToGame }: LiveDecisionMarkerProps) {
+  const [saveError, setSaveError] = useState(false);
+  const [note, setNote] = useState<{ id: string; text: string } | null>(null);
+  const noteId = note?.id;
+  const editorId = useId();
+  const editor = useRef<HTMLDivElement>(null);
   const [hotkey, setHotkey] = useState("");
   useEffect(() => {
     let current = true;
@@ -53,6 +65,25 @@ export function LiveDecisionMarker({ onMark }: { onMark: () => void }) {
     window.addEventListener("blur", cancel);
     return () => { window.removeEventListener("blur", cancel); cancel(); };
   }, [cancel]);
+
+  useEffect(() => {
+    if (!noteId) return;
+    const dismiss = () => setNote(null);
+    const dismissOutside = (event: globalThis.PointerEvent) => {
+      if (event.target instanceof Node && !editor.current?.contains(event.target)) dismiss();
+    };
+    document.addEventListener("pointerdown", dismissOutside, true);
+    window.addEventListener("blur", dismiss);
+    return () => {
+      document.removeEventListener("pointerdown", dismissOutside, true);
+      window.removeEventListener("blur", dismiss);
+    };
+  }, [noteId]);
+
+  function finishNote() {
+    setNote(null);
+    onReturnToGame();
+  }
 
   function startDrag(event: PointerEvent<HTMLButtonElement>) {
     if (event.button !== 0 || !event.isPrimary || !boundsRef.current) return;
@@ -104,6 +135,9 @@ export function LiveDecisionMarker({ onMark }: { onMark: () => void }) {
   }
 
   const pixels = bounds ? markerPixels(position, bounds) : null;
+  const editorWidth = Math.min(232, bounds?.width ?? 232);
+  const editorLeft = bounds && pixels ? Math.max(0, Math.min(pixels.x, bounds.width - editorWidth - 8)) : undefined;
+  const editorAbove = bounds && pixels && pixels.y + bounds.buttonHeight + 44 > bounds.height;
   return <>
     {dragging && <div className="enhanced-insights-marker-drag-shield" aria-hidden="true" />}
     <button ref={button} type="button" className="enhanced-insights-live-marker" data-dragging={dragging}
@@ -111,12 +145,38 @@ export function LiveDecisionMarker({ onMark }: { onMark: () => void }) {
       onPointerDown={startDrag} onKeyDown={moveWithKeyboard}
       onClick={(event) => {
         if (suppressClick.current && event.detail !== 0) { suppressClick.current = false; event.preventDefault(); event.stopPropagation(); return; }
-        onMark();
+        setSaveError(false);
+        const id = onMark();
+        setNote(id ? { id, text: "" } : null);
       }}
-      title={`Click to mark this decision${hotkey ? ` (${hotkey})` : ""}. Drag to move. Use arrow keys to reposition or Home to reset.`}
-      aria-label="Mark decision" aria-description="Drag to reposition, or use arrow keys while focused. Home resets the position. Enter or Space marks the decision.">
+      title={`Bookmark this play and add an optional note.${hotkey ? ` Use ${hotkey} for a quick bookmark.` : ""} Drag to move.`}
+      aria-label="Bookmark play" aria-expanded={Boolean(note)} aria-controls={note ? editorId : undefined}
+      aria-description="Saves this moment and opens an optional note. Use the arrow keys to move the button or Home to reset its position.">
       <GripVertical size={13} className="enhanced-insights-marker-grip" aria-hidden="true" />
-      <Flag size={15} aria-hidden="true" />Mark decision
+      <Bookmark size={15} aria-hidden="true" />Bookmark play
     </button>
+    {note && <div key={note.id} ref={editor} id={editorId} role="group" aria-label="Play bookmarked" className="live-bookmark-note"
+      style={{ width: editorWidth, left: editorLeft, right: pixels ? undefined : 8,
+        ...(editorAbove && bounds && pixels ? { bottom: bounds.height - pixels.y + 4 } : { top: pixels && bounds ? pixels.y + bounds.buttonHeight + 4 : 52 }) }}
+      onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setNote(null); }}
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing || (event.key !== "Escape" && event.key !== "Enter") || (event.key === "Enter" && event.target instanceof HTMLButtonElement)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        finishNote();
+      }}>
+      <input autoFocus autoComplete="off" type="text" aria-label="Bookmark note" placeholder="Add a note…"
+        aria-description="Saved as you type. Press Enter or Escape to return to the game." value={note.text}
+        onChange={event => {
+          const text = event.target.value;
+          onNoteChange(note.id, text);
+          setNote({ id: note.id, text });
+        }} />
+      {onSavePractice && <button type="button" aria-label="Save this moment for practice" title="Save this moment for practice" onClick={() => {
+        if (onSavePractice(note.id, note.text)) finishNote(); else setSaveError(true);
+      }}><Bookmark size={16} aria-hidden="true" /><span>Practise later</span></button>}
+      {saveError && <small role="alert">Couldn’t save for practice.</small>}
+      <button type="button" aria-label="Close note" title="Done" onClick={finishNote}><Check size={16} aria-hidden="true" /></button>
+    </div>}
   </>;
 }

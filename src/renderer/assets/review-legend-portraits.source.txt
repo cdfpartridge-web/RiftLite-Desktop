@@ -1,0 +1,5 @@
+The post-game scoreboard uses artwork from the Riftbound cards in resources/riftbound_card_registry.json.
+review-legend-portraits.json identifies the source print and zero-based tile for each legend.
+The images were retrieved from Riot's public cmsassets.rgpub.io and cdn.rgpub.io card assets on 26 November 2026.
+Riven uses a portrait from Deserter (RAD-114). The two Master Yi legends use their respective printings.
+The WebP contains eight columns of 224 × 142 artwork crops. Card artwork belongs to Riot Games and the credited artists.

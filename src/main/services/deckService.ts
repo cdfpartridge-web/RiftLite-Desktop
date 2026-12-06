@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import { normalizeLegendName } from "../../shared/legendNames.js";
+import { piltoverDeckId, piltoverDeckUrl } from "../../shared/piltoverDeckUrl.js";
 import { deckContentFingerprint as snapshotFingerprint } from "../../shared/deckImport.js";
 import type { DeckEntry, DeckImportChoice, DeckImportResult, MatchDraft, SavedDeck, UserSettings } from "../../shared/types.js";
 import { RiftLiteStore } from "./store.js";
 
-const PILTOVER_URL_RE = /^https?:\/\/(?:www\.)?piltoverarchive\.com\/decks\/view\/([0-9a-fA-F-]{36})(?:[/?#].*)?$/;
 const SECTION_HEADERS = ["Legend", "Runes", "Battlefields", "Main Deck", "Sideboard", "Deck Guide", "Match History", "Version History"];
 const QUANTITY_LINE_RE = /^(?:x|X|\u00d7)\s*(\d+)$/;
 const SAME_LINE_QUANTITY_RE = /^(?:x|X|\u00d7)?\s*(\d+)\s+(.+)$/;
@@ -19,8 +19,17 @@ const SECTION_ALIASES: Record<string, string[]> = {
   sideboard: ["sideboard", "side_board"]
 };
 type PiltoverPayload = Record<string, unknown>;
+interface PiltoverDeck {
+  sourceUrl: string;
+  sourceKey: string;
+  title: string;
+  legend: string;
+  snapshot: Record<string, unknown>;
+}
 
 export class DeckService {
+  private readonly pendingRefreshes = new Map<string, Promise<SavedDeck>>();
+
   constructor(private readonly store: RiftLiteStore) {}
 
   getDecks(): Promise<SavedDeck[]> {
@@ -63,34 +72,27 @@ export class DeckService {
     }, choice);
   }
 
-  async refreshDeck(id: string): Promise<SavedDeck> {
+  refreshDeck(id: string): Promise<SavedDeck> {
+    const pending = this.pendingRefreshes.get(id);
+    if (pending) return pending;
+    const refresh = this.refreshFromSource(id).finally(() => this.pendingRefreshes.delete(id));
+    this.pendingRefreshes.set(id, refresh);
+    return refresh;
+  }
+
+  private async refreshFromSource(id: string): Promise<SavedDeck> {
     const existing = await this.store.getSavedDeck(id);
     if (!existing) {
       throw new Error("Deck not found.");
     }
-    if (!existing.sourceUrl.startsWith("http")) {
-      return this.store.upsertSavedDeck({ ...existing, lastRefreshStatus: "local", lastRefreshError: "" });
-    }
+    if (!piltoverDeckId(existing.sourceUrl)) return existing;
+    let payload: PiltoverDeck;
     try {
-      const payload = await this.fetchPiltoverDeck(existing.sourceUrl);
-      Object.assign(payload.snapshot, { title: existing.title || payload.title, sourceKey: existing.sourceKey, source_key: existing.sourceKey });
-      return this.store.upsertSavedDeck({
-        id: existing.id,
-        sourceUrl: payload.sourceUrl,
-        sourceKey: existing.sourceKey,
-        title: existing.title || payload.title,
-        legend: payload.legend,
-        snapshotJson: JSON.stringify(payload.snapshot),
-        lastRefreshStatus: "ok",
-        lastRefreshError: ""
-      });
+      payload = await this.fetchPiltoverDeck(existing.sourceUrl);
     } catch (error) {
-      return this.store.upsertSavedDeck({
-        ...existing,
-        lastRefreshStatus: "failed",
-        lastRefreshError: error instanceof Error ? error.message : "Refresh failed."
-      });
+      return this.store.finishDeckRefresh(existing, { status: "failed", error: error instanceof Error ? error.message : "Refresh failed." });
     }
+    return this.store.finishDeckRefresh(existing, { status: "ok", ...payload });
   }
 
   async renameDeck(id: string, title: string): Promise<SavedDeck> {
@@ -165,19 +167,15 @@ export class DeckService {
     });
   }
 
-  private async fetchPiltoverDeck(url: string): Promise<{
-    sourceUrl: string;
-    sourceKey: string;
-    title: string;
-    legend: string;
-    snapshot: Record<string, unknown>;
-  }> {
-    const cleanUrl = url.trim();
-    const match = cleanUrl.match(PILTOVER_URL_RE);
-    if (!match) {
-      throw new Error("Enter a public Piltover deck link from piltoverarchive.com/decks/view/...");
+  private async fetchPiltoverDeck(url: string): Promise<PiltoverDeck> {
+    const sourceKey = piltoverDeckId(url);
+    if (!sourceKey) {
+      throw new Error("Paste a public deck link from piltoverarchive.com/decks/ followed by the deck ID.");
     }
-    const response = await fetch(cleanUrl, {
+    const sourceUrl = piltoverDeckUrl(sourceKey);
+    const response = await fetch(sourceUrl, {
+      redirect: "error",
+      credentials: "omit",
       headers: {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) RiftLite/0.6",
         "Accept": "text/html,application/xhtml+xml"
@@ -189,7 +187,7 @@ export class DeckService {
     if (!response.ok) {
       throw new Error(`Could not fetch deck page (${response.status}).`);
     }
-    return parsePiltoverDeckHtml(await response.text(), cleanUrl, match[1].toLowerCase());
+    return parsePiltoverDeckHtml(await response.text(), sourceUrl, sourceKey);
   }
 }
 
@@ -204,13 +202,7 @@ export function applyDeckToDraft(draft: MatchDraft, deck: SavedDeck): MatchDraft
   };
 }
 
-function parsePiltoverDeckHtml(html: string, sourceUrl: string, sourceKey: string): {
-  sourceUrl: string;
-  sourceKey: string;
-  title: string;
-  legend: string;
-  snapshot: Record<string, unknown>;
-} {
+function parsePiltoverDeckHtml(html: string, sourceUrl: string, sourceKey: string): PiltoverDeck {
   const lines = visibleLines(html);
   if (lines.includes("Private Deck") || lines.includes("Deck Unavailable")) {
     throw new Error("That Piltover deck is private or unavailable.");
@@ -243,13 +235,7 @@ function parsePiltoverDeckHtml(html: string, sourceUrl: string, sourceKey: strin
   return { sourceUrl, sourceKey, title, legend, snapshot };
 }
 
-function parsePiltoverStructuredPayload(html: string, sourceUrl: string, sourceKey: string): {
-  sourceUrl: string;
-  sourceKey: string;
-  title: string;
-  legend: string;
-  snapshot: Record<string, unknown>;
-} | null {
+function parsePiltoverStructuredPayload(html: string, sourceUrl: string, sourceKey: string): PiltoverDeck | null {
   const payload = extractPiltoverPayload(html, sourceKey);
   if (!payload) {
     return null;

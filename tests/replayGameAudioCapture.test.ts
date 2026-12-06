@@ -16,7 +16,9 @@ describe("video replay game audio integration", () => {
   });
 
   it("mixes game and microphone tracks into one recorder audio track", () => {
-    expect(rendererSource).toContain("composeReplayRecorderStream(stream, displaySource.stream, micStream)");
+    expect(rendererSource).toContain("const sourceStream = displaySource.stream");
+    expect(rendererSource).toContain("composeReplayRecorderStream(sourceStream, sourceStream, micStream)");
+    expect(rendererSource).toContain("...fixedFrame.getVideoTracks(), ...recorderComposition.stream.getAudioTracks()");
     expect(rendererSource).toContain("createMediaStreamSource(new MediaStream([gameAudioTrack]))");
     expect(rendererSource).toContain("createMediaStreamSource(new MediaStream([micAudioTrack]))");
     expect(rendererSource).toContain("new MediaStream([...videoTracks, mixedAudioTrack])");

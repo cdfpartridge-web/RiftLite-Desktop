@@ -21,7 +21,7 @@ describe("EnhancedInsightsIntro", () => {
     expect(markup).toContain("What RiftLite remembers");
     expect(markup).toContain("turns, active player, action order and score path");
     expect(markup).toContain("runes, card movement, battlefields and combat when available");
-    expect(markup).toContain("review markers, notes, sideboard changes and a match-time snapshot of the relevant Deck Notebook plan");
+    expect(markup).toContain("play bookmarks, notes, sideboard changes and the Deck Notebook plan you had for that game");
     expect(markup).toContain("Score paths &amp; lethal windows");
     expect(markup).toContain("Rune use &amp; information timing");
     expect(markup).toContain("Battlefield commitment");

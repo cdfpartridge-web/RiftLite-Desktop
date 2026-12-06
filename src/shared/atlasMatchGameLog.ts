@@ -1,9 +1,21 @@
 import { buildAtlasGameLog, type AtlasGameLog, type AtlasGameLogEntry } from "./atlasGameLog.js";
 import type { MatchDraft, ReplayRecord } from "./types.js";
+import type { AtlasReviewInput } from "./atlasReview.js";
 
 export interface AtlasGameLogSegment {
   matchId: string;
   replay: ReplayRecord;
+}
+
+export function atlasBreakdownVideoMoment(match: MatchDraft, segments: AtlasGameLogSegment[], gameNumber: number, at?: number) {
+  if (at === undefined || !Number.isFinite(at)) return;
+  const segmentId = match.combinedFromMatchIds?.length ? match.combinedFromMatchIds[gameNumber - 1] : match.id;
+  const matches = segments.flatMap(({matchId, replay}) => {
+    if (segmentId !== matchId || replay.deletedAt || replay.matchSnapshot?.keepReplay === false || !replay.video) return [];
+    const offset = at - Date.parse(replay.video.startedAt);
+    return Number.isFinite(offset) && offset >= 0 && offset <= replay.video.durationMs ? [{replayId:replay.id, timeMs:offset}] : [];
+  });
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 export function canReadAtlasMatchGameLog(match: MatchDraft, segments: AtlasGameLogSegment[]): boolean {
@@ -18,7 +30,8 @@ export function canReadAtlasMatchGameLog(match: MatchDraft, segments: AtlasGameL
 export async function loadAtlasMatchGameLog(
   match: MatchDraft,
   segments: AtlasGameLogSegment[],
-  readPayload: (replayId: string) => Promise<unknown>
+  readPayload: (replayId: string) => Promise<unknown>,
+  analyse: (input: AtlasReviewInput) => AtlasGameLog | Promise<AtlasGameLog> = buildAtlasGameLog
 ): Promise<AtlasGameLog> {
   if (!canReadAtlasMatchGameLog(match, segments)) {
     return { games: [], source: "none", partial: false };
@@ -26,7 +39,7 @@ export async function loadAtlasMatchGameLog(
   const combinedIds = match.combinedFromMatchIds ?? [];
   const retained = segments.filter(({ matchId, replay }) => replay.platform === "atlas" && !replay.deletedAt
     && replay.matchSnapshot?.keepReplay !== false && (!combinedIds.length || combinedIds.includes(matchId)));
-  if (!retained.length) return combinedIds.length ? { games: [], source: "none", partial: true } : buildAtlasGameLog({ match });
+  if (!retained.length) return combinedIds.length ? { games: [], source: "none", partial: true } : analyse({ match });
   const games: AtlasGameLog["games"] = [];
   let partial = false;
   let hasRaw = false;
@@ -39,12 +52,13 @@ export async function loadAtlasMatchGameLog(
       try { payload = await readPayload(segment.replay.id); }
       catch { readFailed = true; }
     }
-    const log = buildAtlasGameLog({
+    const combinedIndex = combinedIds.indexOf(segment.matchId);
+    const log = await analyse({
       payload,
       replay: segment.replay,
-      match: segment.replay.matchSnapshot ?? (segment.matchId === match.id ? match : undefined)
+      match: segment.matchId === match.id ? match : segment.replay.matchSnapshot,
+      combined: combinedIndex >= 0 ? {match, number:combinedIndex+1} : undefined
     });
-    const combinedIndex = combinedIds.indexOf(segment.matchId);
     // Match repair takes the first game of each selected original row.
     const selectedGames = combinedIndex >= 0 ? log.games.slice(0, 1) : log.games;
     games.push(...selectedGames.map((game) => ({

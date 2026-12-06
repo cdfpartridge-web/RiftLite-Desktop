@@ -116,6 +116,95 @@ describe("explicit duplicate deck import choices", () => {
     expect(await store.getSavedDecks()).toHaveLength(2);
   });
 
+  it("offers to update an older Piltover copy when both the share link and cards have changed", async () => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    const copy = await store.upsertSavedDeck({
+      title: "My tournament copy", legend: "Vex", sourceKey: "copy:older", sourceUrl: `https://piltoverarchive.com/decks/view/${id}`,
+      snapshotJson: JSON.stringify({ legend: "Vex", mainDeck: [{ name: "Falling Star", qty: 3 }] })
+    });
+    const result = await store.importSavedDeck({
+      title: "Updated list", legend: "Vex", sourceKey: id, sourceUrl: `https://piltoverarchive.com/decks/${id}`,
+      snapshotJson: JSON.stringify({ legend: "Vex", mainDeck: [{ name: "Falling Star", qty: 2 }] }), lastRefreshStatus: "ok", lastRefreshError: ""
+    });
+    expect(result).toMatchObject({ status: "duplicate", decks: [{ id: copy.id, title: copy.title }] });
+    expect(await store.getSavedDecks()).toHaveLength(1);
+  });
+
+  it("imports the current Piltover link and refreshes an older saved link under the same deck ID", async () => {
+    const id = "99ff8f7b-4680-40aa-887e-83652929371c";
+    const url = `https://piltoverarchive.com/decks/${id}`;
+    const legacyUrl = `https://piltoverarchive.com/decks/view/${id}`;
+    const card = (name: string, quantity: number) => ({ card: { name }, quantity });
+    const deck = {
+      id, name: "12 Sett New", legend: { card: { name: "Sett, The Boss" } },
+      champions: [card("Sett, Kingpin", 1)], maindeck: [card("Showstopper", 3)],
+      runes: [card("Body Rune", 7), card("Order Rune", 5)],
+      battlefields: [card("The Papertree", 1)], sideboard: [card("Defy", 2)]
+    };
+    const html = `<script>self.__next_f.push([1,${JSON.stringify(JSON.stringify(deck))}])</script>`;
+    const request = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(html));
+    const imported = saved(await service.importDeck(url));
+    expect(imported).toMatchObject({ title: "12 Sett New", legend: "Sett", sourceKey: id, sourceUrl: url });
+    expect(JSON.parse(imported.snapshotJson)).toMatchObject({
+      mainDeck: [{ name: "Sett, Kingpin", qty: 1 }, { name: "Showstopper", qty: 3 }],
+      runes: [{ name: "Body Rune", qty: 7 }, { name: "Order Rune", qty: 5 }],
+      battlefields: [{ name: "The Papertree", qty: 1 }], sideboard: [{ name: "Defy", qty: 2 }]
+    });
+    await store.upsertSavedDeck({ ...imported, title: "My Sett", sourceUrl: legacyUrl });
+    const refreshed = await service.refreshDeck(imported.id);
+    expect(refreshed).toMatchObject({ id: imported.id, title: "My Sett", sourceKey: id, sourceUrl: url, lastRefreshStatus: "ok" });
+    expect(await service.importDeck(`http://www.piltoverarchive.com/decks/view/${id.toUpperCase()}/?ref=share#deck`))
+      .toMatchObject({ status: "duplicate", decks: [{ id: imported.id }] });
+    expect(request.mock.calls.map(([input]) => input)).toEqual([url, url, url]);
+    expect(await store.getSavedDecks()).toHaveLength(1);
+    request.mockResolvedValueOnce(new Response("", { status: 404 }));
+    expect(await service.refreshDeck(imported.id)).toMatchObject({
+      id: imported.id, snapshotJson: refreshed.snapshotJson, lastRefreshStatus: "failed", lastRefreshError: expect.stringContaining("private or unavailable")
+    });
+  });
+
+  it("rejects unrelated links and malformed IDs before requesting a deck", async () => {
+    const id = "99ff8f7b-4680-40aa-887e-83652929371c";
+    const request = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected request"));
+    for (const url of [
+      `https://piltoverarchive.com.example/decks/${id}`, `https://player@piltoverarchive.com/decks/${id}`,
+      `https://piltoverarchive.com/decks/${id}/edit`, "https://piltoverarchive.com/decks/view/",
+      `https://piltoverarchive.com/decks/${"a".repeat(36)}`
+    ]) await expect(service.importDeck(url)).rejects.toThrow("Paste a public deck link");
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it.each(["rename", "delete", "replace", "failed rename"] as const)("respects a %s while a Piltover refresh is in flight", async action => {
+    const id = "99ff8f7b-4680-40aa-887e-83652929371c";
+    const url = `https://piltoverarchive.com/decks/${id}`;
+    const original = await store.upsertSavedDeck({ title: "My Sett", legend: "Sett", sourceUrl: url, sourceKey: id,
+      snapshotJson: JSON.stringify({ title: "My Sett", mainDeck: [{ name: "Defy", qty: 1 }] }) });
+    let complete!: (value: Response) => void;
+    const pending = new Promise<Response>(resolve => { complete = resolve; });
+    const request = vi.spyOn(globalThis, "fetch").mockReturnValue(pending);
+    const refreshing = service.refreshDeck(original.id);
+    expect(service.refreshDeck(original.id)).toBe(refreshing);
+    await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+    if (action === "delete") await service.deleteDeck(original.id);
+    else if (action === "replace") await store.upsertSavedDeck({ ...original, snapshotJson: '{"mainDeck":[{"name":"Defy","qty":3}]}' });
+    else await service.renameDeck(original.id, "Tournament Sett");
+    const deck = { id, name: "Original source", legend: { card: { name: "Sett" } }, maindeck: [{ card: { name: "Defy" }, quantity: 2 }] };
+    complete(action === "failed rename" ? new Response("", { status: 404 }) :
+      new Response(`<script>self.__next_f.push([1,${JSON.stringify(JSON.stringify(deck))}])</script>`));
+    if (action === "delete") {
+      await expect(refreshing).rejects.toThrow(/removed|not found/i);
+      expect(await store.getSavedDecks()).toHaveLength(0);
+    } else if (action === "replace") {
+      await expect(refreshing).rejects.toThrow(/changed/i);
+      expect(JSON.parse((await store.getSavedDeck(original.id))!.snapshotJson).mainDeck[0].qty).toBe(3);
+    } else {
+      const refreshed = await refreshing;
+      expect(refreshed).toMatchObject({ id: original.id, title: "Tournament Sett", lastRefreshStatus: action === "failed rename" ? "failed" : "ok" });
+      if (action === "rename") expect(JSON.parse(refreshed.snapshotJson)).toMatchObject({ title: "Tournament Sett", mainDeck: [{ qty: 2 }] });
+      else expect(refreshed.snapshotJson).toBe(original.snapshotJson);
+    }
+  });
+
   it("does not pick an unselected copy just because TCGA has the same cards", async () => {
     const original = saved(await service.importDeckText(text("ZZZ original")));
     const copy = saved(await service.importDeckText(text(), { mode: "separate", title: "AAA copy" }));

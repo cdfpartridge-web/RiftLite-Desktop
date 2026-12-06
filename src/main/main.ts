@@ -1,4 +1,9 @@
+import { deckChecklistHtml, deckChecklistRows, type ChecklistPrint } from "../shared/deckChecklist.js";
+import { ReplayVideoConversionQueue } from "./services/replayVideoConversionQueue.js";
+import { joinRecordingSegments, normalizedHighPartial, prepareNormalizedHighVideo, runRecordingFfmpeg } from "./services/replayVideoSegmentJoin.js";
 import { discordSignInAvailability, LOCAL_PRODUCT_PREVIEW_ORIGIN } from "./services/discordSignInAvailability.js";
+import { LOCAL_COACHES_URL, readCoachDirectory } from "./services/coachDirectory.js";
+import { COACH_STUDIO_URL } from "../shared/coachDirectory.js";
 import { decisionShortcutLabel } from "../shared/decisionShortcutLabel.js";
 import { loadAccountReplayLibrary } from "./services/accountReplayLibrary.js";
 import { assertReplayPayloadAvailable } from "./services/replayPayloadStore.js";
@@ -123,6 +128,7 @@ import { hasVerifiedRiftLiteAccount } from "../shared/accountIdentity.js";
 import { rawCaptureSettingsForAccountUpdate } from "../shared/rawCaptureSettingsUpdate.js";
 import {
   embeddedWebviewPolicy,
+  RIFTLITE_LOCAL_REPLAY_TEST_URL,
   gamePlatformForTrustedUrl,
   isAllowedEmbeddedNavigation,
   isAllowedEmbeddedPermission,
@@ -233,6 +239,7 @@ import {
   type ReplayVideoDisplayTarget
 } from "./services/displayMediaRequest.js";
 import { AtlasFrameDeduper, type AtlasFrameSource } from "./services/atlasFrameDeduper.js";
+import { atlasGameResultCaptureEvent } from "../shared/atlasGameResultCapture.js";
 import { AtlasRealtimeDiagnostics } from "./services/atlasRealtimeDiagnostics.js";
 import { DeckService } from "./services/deckService.js";
 import { DeckTrackerService } from "./services/deckTrackerService.js";
@@ -332,7 +339,7 @@ const IS_PACKAGED_SMOKE_TEST = process.argv.includes("--riftlite-smoke-test");
 const SMOKE_PATHS = resolveRiftLiteSmokePaths(IS_PACKAGED_SMOKE_TEST, process.env);
 const IS_LOCAL_REPLAY_TEST = isolatedTestRuntimeEnabled(process.env.RIFTLITE_LOCAL_REPLAY_TEST, IS_PACKAGED_SMOKE_TEST, SMOKE_PATHS);
 const IS_LOCAL_ATLAS_PLAY = isolatedTestRuntimeEnabled(process.env.RIFTLITE_LOCAL_ATLAS_PLAY, IS_PACKAGED_SMOKE_TEST, SMOKE_PATHS);
-if (IS_LOCAL_REPLAY_TEST || IS_LOCAL_ATLAS_PLAY) globalThis.fetch = localReplayTestFetch(globalThis.fetch.bind(globalThis));
+if (IS_LOCAL_REPLAY_TEST || IS_LOCAL_ATLAS_PLAY) globalThis.fetch = localReplayTestFetch(globalThis.fetch.bind(globalThis), IS_LOCAL_ATLAS_PLAY);
 const desktopWindowTitle = IS_LOCAL_ATLAS_PLAY ? "RiftLite — Local Atlas test"
   : IS_LOCAL_REPLAY_TEST ? "RiftLite — Local replay test" : RIFTLITE_BUILD_IDENTITY.appName;
 const UI_SNAPSHOT_PATH = SMOKE_PATHS?.snapshotPath ?? "";
@@ -482,6 +489,7 @@ type TcgaReplayResearchTap = {
 const tcgaReplayResearchTaps = new Map<number, TcgaReplayResearchTap>();
 const atlasDeckTrackerFrameDebugCounts = new Map<string, number>();
 const atlasFrameDeduper = new AtlasFrameDeduper();
+const lastAtlasResultEventByGuest = new WeakMap<WebContents, string>();
 const atlasKnownOpponentHandTracker = new AtlasKnownOpponentHandTracker();
 const rawCaptureIngressLimiter = new RawCaptureIngressLimiter();
 const rawCaptureLossNoticeLimiter = new RawCaptureLossNoticeLimiter();
@@ -489,6 +497,8 @@ const rawCaptureDebuggerLossLimiter = new RawCaptureLossNoticeLimiter();
 const replayFrameHashByPlatform = new Map<GamePlatform, { hash: string; capturedAt: number }>();
 const ensuredReplayFrameDirectories = new Set<string>();
 let replayFrameDirectoryCache: { path: string; expiresAt: number } | null = null;
+const pendingNativeHighConversions = new Set<string>();
+const replayVideoPathsInFinalization = new Set<string>();
 const replayVideoSessions = new Map<string, ReplayVideoSession & { destinationPath: string }>();
 type ConfirmedMatchDeliveryJob = {
   saved: MatchDraft;
@@ -547,6 +557,7 @@ const ATLAS_EMPTY_SHELL_MAIN_RELOAD_DELAY_MS = 5_000;
 const ATLAS_INVALID_CLAIMS_RECOVERY_DELAY_MS = 5_000;
 
 let automaticMaintenanceHoldCount = 0;
+const replayVideoConversions = new ReplayVideoConversionQueue(automaticMaintenanceReady);
 const automaticMaintenance = new GameplayMaintenanceScheduler({
   ready: automaticMaintenanceReady,
   onError: (key, error) => logStartupIssue(`automatic ${key} maintenance failed`, error)
@@ -591,7 +602,10 @@ const replayDiagnosticsSnapshot = new GameplayMaintenanceSnapshot(
   () => store.getSettings(),
   () => rawCaptureService.getWebReplayUploadDiagnostics()
 );
-app.once("will-quit", () => automaticMaintenance.dispose());
+app.once("will-quit", () => {
+  automaticMaintenance.dispose();
+  replayVideoConversions.dispose();
+});
 
 function queueAccountCloudSync(reason = "Local data changed"): void {
   accountCloudSyncQueue.queue(reason);
@@ -1843,7 +1857,7 @@ function replayVideoFfmpegPath(): string | null {
   return typeof ffmpegStaticPath === "string" && ffmpegStaticPath ? ffmpegStaticPath : null;
 }
 
-async function makeReplayVideoSeekable(filePath: string, mimeType: string | undefined): Promise<boolean> {
+async function makeReplayVideoSeekable(filePath: string, mimeType: string | undefined, mode: "manual" | "recording" | "maintenance" = "manual"): Promise<boolean> {
   if (replayVideoExtension(mimeType) !== "mp4") {
     return true;
   }
@@ -1860,53 +1874,33 @@ async function makeReplayVideoSeekable(filePath: string, mimeType: string | unde
   }
 
   const extension = replayVideoExtension(mimeType);
-  const tempPath = `${filePath}.seekable.${extension}`;
-  await unlink(tempPath).catch(() => undefined);
-  const args = [
-    "-y",
-    "-hide_banner",
-    "-loglevel",
-    "error",
-    "-fflags",
-    "+genpts",
-    "-i",
-    filePath,
-    "-map",
-    "0:v:0",
-    "-map",
-    "0:a?",
-    "-c:v",
-    "copy",
-    "-c:a",
-    "aac",
-    "-b:a",
-    "128k",
-    "-avoid_negative_ts",
-    "make_zero"
-  ];
-  if (extension === "mp4") {
-    args.push("-movflags", "+faststart");
-  }
-  args.push(tempPath);
+  const tempPath = join(dirname(filePath), `.vod-seekable-${randomUUID()}.${extension}`);
+  const remux = async (signal: AbortSignal): Promise<void> => {
+    const inputArgs = ["-y", "-fflags", "+genpts", "-i", filePath, "-map", "0:v:0", "-map", "0:a?"];
+    const outputArgs = ["-avoid_negative_ts", "make_zero", "-movflags", "+faststart", tempPath];
+    try {
+      await runRecordingFfmpeg(ffmpegPath, [...inputArgs, "-c", "copy", ...outputArgs], 180_000, signal);
+    } catch (error) {
+      if (signal.aborted) throw error;
+      await runRecordingFfmpeg(ffmpegPath, [...inputArgs, "-c:v", "copy", "-c:a", "aac", "-b:a", "128k", ...outputArgs], 180_000, signal);
+    }
+  };
 
   try {
-    await execFileAsync(ffmpegPath, args, {
-      windowsHide: true,
-      timeout: 180_000,
-      maxBuffer: 1024 * 1024
-    });
+    if (mode === "manual") await remux(new AbortController().signal);
+    else await replayVideoConversions.run(remux, mode === "maintenance");
     const remuxedStats = await stat(tempPath);
     if (remuxedStats.size <= 0) {
       await unlink(tempPath).catch(() => undefined);
       return false;
     }
-    await unlink(filePath).catch(() => undefined);
     await rename(tempPath, filePath);
     await markReplayVideoSeekable(filePath);
     return true;
   } catch (error) {
-    console.warn("[replay-video] Seekable remux failed; keeping original recording.", error);
     await unlink(tempPath).catch(() => undefined);
+    if (error instanceof GameplayMaintenanceDeferredError) throw error;
+    console.warn("[replay-video] Seekable remux failed; keeping original recording.", error);
     return false;
   }
 }
@@ -2905,6 +2899,15 @@ function ingestAtlasRawFrame(
     ? authoritativeMatchTracker?.observeFrame(frame) ?? null
     : null;
   if (authoritativeMatchState && !webContents.isDestroyed()) {
+    const resultEvent = authoritativeMatchState.completedGames?.length
+      ? atlasGameResultCaptureEvent(atlasAuthoritativeMatchSignalFromState(authoritativeMatchState), new Date(frame.frame.ts).toISOString())
+      : null;
+    if (resultEvent && lastAtlasResultEventByGuest.get(webContents) !== resultEvent.id) {
+      lastAtlasResultEventByGuest.set(webContents, resultEvent.id);
+      void capture.handleEvent(resultEvent).catch(error => {
+        void logStartupIssue("Atlas result capture failed", error);
+      });
+    }
     try {
       webContents.send(
         ATLAS_AUTHORITATIVE_MATCH_IPC_CHANNEL,
@@ -3884,6 +3887,17 @@ async function configureReplayHotkeys(): Promise<void> {
 async function openExternalResource(url: string): Promise<void> {
   const parsed = new URL(IS_LOCAL_REPLAY_TEST && url === "https://www.riftlite.com/replays?scope=mine"
     ? `${LOCAL_PRODUCT_PREVIEW_ORIGIN}/replays?scope=mine` : url);
+  if (IS_LOCAL_REPLAY_TEST && parsed.origin === "https://www.riftlite.com" &&
+      /^\/replays\/rl2_[a-f0-9]{32}\/?$/.test(parsed.pathname) && parsed.hash.startsWith("#decisionGame=")) {
+    await shell.openExternal(new URL(parsed.pathname + parsed.hash, RIFTLITE_LOCAL_REPLAY_TEST_URL).href);
+    return;
+  }
+  const coachCalendar = parsed.origin === new URL(COACH_STUDIO_URL).origin &&
+    /^\/coaches\/[a-z0-9-]+$/.test(parsed.pathname) && parsed.hash === "#calendar";
+  if (IS_PACKAGED_SMOKE_TEST && (url === COACH_STUDIO_URL || coachCalendar)) {
+    await shell.openExternal(new URL(parsed.pathname + parsed.search + parsed.hash, LOCAL_COACHES_URL).href);
+    return;
+  }
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:" && parsed.protocol !== "mailto:" && parsed.protocol !== "discord:") {
     throw new Error("Only web, Discord, and email links can be opened.");
   }
@@ -4041,13 +4055,25 @@ async function finishReplayVideoCaptureFile(sessionId: string, options: ReplayVi
     throw new Error("Replay video session is no longer active.");
   }
   replayVideoSessions.delete(sessionId);
+  replayVideoPathsInFinalization.add(session.path);
+  try {
+    return await finalizeRecordedReplayVideoFile(session, options);
+  } finally {
+    replayVideoPathsInFinalization.delete(session.path);
+  }
+}
+
+async function finalizeRecordedReplayVideoFile(
+  session: ReplayVideoSession & { destinationPath: string }, options: ReplayVideoFinalizeOptions
+): Promise<ReplayVideoAsset> {
   let fileStats = await stat(session.path);
   if (fileStats.size <= 0) {
     await unlink(session.path).catch(() => undefined);
     await clearReplayVideoRecoverySidecar(session.path).catch(() => undefined);
     throw new Error("Replay video finished with no media data.");
   }
-  const containerFinalized = await makeReplayVideoSeekable(session.path, options.mimeType);
+  const nativeHigh = options.normalizeNativeHigh === true && options.quality === "youtube" && options.source === "game-frame-direct";
+  const containerFinalized = !nativeHigh && await makeReplayVideoSeekable(session.path, options.mimeType, "recording");
   fileStats = await stat(session.path);
   const decodeProbeOk = await validateReplayVideoReadable(session.path, fileStats.size, options.mimeType).catch(() => false);
   if (!decodeProbeOk) {
@@ -4096,6 +4122,7 @@ async function finishReplayVideoCaptureFile(sessionId: string, options: ReplayVi
     actualBitrateKbps,
     codec: options.codec,
     quality: options.quality,
+    ...(nativeHigh && decodeProbeOk ? { normalizeNativeHigh: true } : {}),
     hasAudio: Boolean(options.hasAudio),
     containerFinalized: containerFinalized && decodeProbeOk
   };
@@ -4120,117 +4147,42 @@ async function mergeReplayVideoSegments(segments: ReplayVideoAsset[], options: R
     if (!(await pathExists(segment.path))) {
       throw new Error(`Replay segment missing: ${segment.filename || segment.path}`);
     }
-    if (!segment.containerFinalized) {
-      await makeReplayVideoSeekable(segment.path, segment.mimeType).catch(() => false);
-    }
   }
-
   const first = validSegments[0]!;
-  const settings = await store.getSettings();
-  const directory = replayVideoDirectory(settings);
+  const directory = replayVideoDirectory(await store.getSettings());
   await mkdir(directory, { recursive: true });
-  const width = first.width || 1920;
-  const height = first.height || 1080;
-  const fps = first.fps || 24;
-  const bitrateKbps = first.bitrateKbps || 1100;
-  const canMergeAudio = validSegments.every((segment) => segment.hasAudio);
-  const filename = screenshotFilename(`${options.platform}-${options.quality}-${options.title || "merged-video-replay"}`, "mp4");
-  const outputPath = join(directory, filename);
-  await unlink(outputPath).catch(() => undefined);
-
-  const runMerge = async (includeAudio: boolean): Promise<void> => {
-    const args = ["-y", "-hide_banner", "-loglevel", "error"];
-    for (const segment of validSegments) {
-      args.push("-fflags", "+genpts", "-i", segment.path);
-    }
-    const filters = validSegments.map((_segment, index) =>
-      `[${index}:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,fps=${fps},setsar=1,setpts=PTS-STARTPTS[v${index}]`
-    );
-    if (includeAudio) {
-      const audioFilters = validSegments.map((_segment, index) => `[${index}:a]aresample=48000,asetpts=PTS-STARTPTS[a${index}]`);
-      const concatInputs = validSegments.map((_segment, index) => `[v${index}][a${index}]`).join("");
-      args.push(
-        "-filter_complex",
-        `${filters.join(";")};${audioFilters.join(";")};${concatInputs}concat=n=${validSegments.length}:v=1:a=1[v][a]`,
-        "-map",
-        "[v]",
-        "-map",
-        "[a]",
-        "-c:a",
-        "aac",
-        "-b:a",
-        "96k"
-      );
-    } else {
-      const concatInputs = validSegments.map((_segment, index) => `[v${index}]`).join("");
-      args.push(
-        "-filter_complex",
-        `${filters.join(";")};${concatInputs}concat=n=${validSegments.length}:v=1:a=0[v]`,
-        "-map",
-        "[v]",
-        "-an"
-      );
-    }
-    args.push(
-      "-c:v",
-      "libx264",
-      "-preset",
-      "veryfast",
-      "-b:v",
-      `${bitrateKbps}k`,
-      "-maxrate",
-      `${Math.round(bitrateKbps * 1.35)}k`,
-      "-bufsize",
-      `${Math.round(bitrateKbps * 2)}k`,
-      "-pix_fmt",
-      "yuv420p",
-      "-movflags",
-      "+faststart",
-      outputPath
-    );
-
-    await execFileAsync(ffmpegPath, args, {
-      windowsHide: true,
-      timeout: 300_000,
-      maxBuffer: 1024 * 1024
-    });
-  };
-
-  let mergedWithAudio = canMergeAudio;
-  try {
-    await runMerge(canMergeAudio);
-  } catch (error) {
-    if (!canMergeAudio) {
-      throw error;
-    }
-    await unlink(outputPath).catch(() => undefined);
-    mergedWithAudio = false;
-    await runMerge(false);
-  }
-  const fileStats = await stat(outputPath);
+  const filenameBase = screenshotFilename(`${options.platform}-${options.quality}-${options.title || "merged-video-replay"}`, "mp4").slice(0, -4);
+  const outputBase = join(directory, filenameBase + "-" + randomUUID());
+  for (const segment of validSegments) replayVideoPathsInFinalization.add(segment.path);
+  const joined = await replayVideoConversions.run(signal =>
+    joinRecordingSegments(ffmpegPath, validSegments, first, outputBase, signal)
+  ).finally(() => {
+    for (const segment of validSegments) replayVideoPathsInFinalization.delete(segment.path);
+  });
+  const fileStats = await stat(joined.path);
   const durationMs = validSegments.reduce((total, segment) => total + Math.max(0, segment.durationMs || 0), 0);
-  await markReplayVideoSeekable(outputPath);
+  const fps = first.fps || 24;
+  await markReplayVideoSeekable(joined.path);
   return {
-    path: outputPath,
-    url: pathToFileURL(outputPath).href,
-    filename,
+    ...joined,
+    url: pathToFileURL(joined.path).href,
+    filename: basename(joined.path),
     directory,
-    mimeType: "video/mp4",
     source: first.source,
     platform: options.platform,
     startedAt: first.startedAt,
     endedAt: validSegments.at(-1)?.endedAt || new Date().toISOString(),
     durationMs,
+    segments: validSegments.flatMap((segment) => segment.segments ?? [{
+      startedAt: segment.startedAt, endedAt: segment.endedAt, durationMs: segment.durationMs
+    }]),
     sizeBytes: fileStats.size,
-    width,
-    height,
     fps,
     captureIntervalMs: Math.round(1000 / Math.max(1, fps)),
-    bitrateKbps,
+    bitrateKbps: first.bitrateKbps || 1100,
     actualBitrateKbps: actualReplayBitrateKbps(fileStats.size, durationMs),
-    codec: "H.264 MP4",
+    ...(validSegments.some(segment => segment.normalizeNativeHigh) ? { normalizeNativeHigh: true } : {}),
     quality: options.quality,
-    hasAudio: mergedWithAudio,
     containerFinalized: true
   };
 }
@@ -4346,8 +4298,56 @@ function configureDisplayMediaCapture(): void {
   }, { useSystemPicker: false });
 }
 
-async function attachReplayVideo(matchId: string, video: ReplayVideoAsset): Promise<ReplayRecord | null> {
-  const result = await attachReplayVideoToStore(store, matchId, video);
+function queueNativeHighConversion(replay: ReplayRecord): void {
+  const video = replay.video;
+  if (!video?.normalizeNativeHigh || video.quality !== "youtube" || replay.deletedAt) return;
+  const key = JSON.stringify([replay.id, video.path]);
+  if (pendingNativeHighConversions.has(key)) return;
+  pendingNativeHighConversions.add(key);
+  void replayVideoConversions.run(async signal => {
+    const sameVideo = (record: ReplayRecord) => record.id === replay.id && record.video?.normalizeNativeHigh === true &&
+      record.video.path === video.path && record.video.startedAt === video.startedAt;
+    if (!(await store.getReplays()).some(sameVideo)) return;
+    await assertReplayVideoPathAllowed(video.path);
+    const ffmpeg = replayVideoFfmpegPath();
+    if (!ffmpeg) throw new Error("The High quality converter is unavailable.");
+    const original = await stat(video.path);
+    const prepared = await prepareNormalizedHighVideo(ffmpeg, video.path, video.mimeType, signal);
+    try {
+      const size = (await stat(prepared.path)).size;
+      const updated = await store.updateReplay(replay.id, async current => {
+        signal.throwIfAborted();
+        if (!sameVideo(current) || !current.video) return current;
+        // Only a quick stat/rename takes the store's mutation slot. An encode
+        // never holds up saving a match, moving a file, or starting another VOD.
+        const source = await stat(video.path);
+        if (source.size !== original.size || source.mtimeMs !== original.mtimeMs) {
+          throw new Error("VOD changed during conversion; preserving the current file.");
+        }
+        signal.throwIfAborted();
+        await rename(prepared.path, video.path);
+        const { normalizeNativeHigh: _pending, ...asset } = current.video;
+        return { ...current, video: {
+          ...asset, width: 1920, height: 1080, fps: 30, captureIntervalMs: 33,
+          bitrateKbps: 8000, actualBitrateKbps: actualReplayBitrateKbps(size, asset.durationMs),
+          hasAudio: prepared.hasAudio, codec: prepared.codec, sizeBytes: size, containerFinalized: true
+        } };
+      }, { requireKeptMatch: true });
+      if (updated?.video?.path === video.path && !updated.video.normalizeNativeHigh) {
+        await markReplayVideoSeekable(video.path);
+        if (mainWindow && !mainWindow.isDestroyed() && !mainWindow.webContents.isDestroyed()) {
+          mainWindow.webContents.send("replay:updated", updated);
+        }
+      }
+    } finally {
+      await rm(prepared.path, { force: true });
+    }
+  }).catch(error => logStartupIssue("High quality VOD retained in native format", error))
+    .finally(() => pendingNativeHighConversions.delete(key));
+}
+
+async function attachReplayVideo(matchId: string, video: ReplayVideoAsset, flags?: ReplayFlag[]): Promise<ReplayRecord | null> {
+  const result = await attachReplayVideoToStore(store, matchId, video, { flags });
   if (!result.replay) {
     void diagnostics?.record({
       id: randomUUID(),
@@ -4367,6 +4367,7 @@ async function attachReplayVideo(matchId: string, video: ReplayVideoAsset): Prom
     return result.replay;
   }
   await clearReplayVideoRecoverySidecar(video.path).catch(() => undefined);
+  queueNativeHighConversion(result.replay);
   return rawCaptureService.finishForReplay(result.replay);
 }
 
@@ -4408,6 +4409,7 @@ async function discardReplayVideoAsset(video: ReplayVideoAsset): Promise<void> {
   if (!await replayVideoPathAllowed(filePath)) {
     return;
   }
+  if (video.normalizeNativeHigh) await rm(normalizedHighPartial(resolve(filePath), video.mimeType), { force: true }).catch(() => undefined);
   await discardPublishedReplayVideoSources(replayVideoStagingDirectory(), resolve(filePath));
   await unlink(resolve(filePath)).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== "ENOENT") {
@@ -4473,7 +4475,7 @@ async function loadReplayVideo(video: ReplayVideoAsset): Promise<ArrayBuffer> {
   if (videoStats.size > MAX_IN_MEMORY_REPLAY_VIDEO_BYTES) {
     throw new Error("Replay video is too large to load into memory. Use streamed playback instead.");
   }
-  if (!video.containerFinalized) {
+  if (!video.containerFinalized && !video.normalizeNativeHigh) {
     await makeReplayVideoSeekable(filePath, video.mimeType).catch(() => false);
   }
   const bytes = await readFile(filePath);
@@ -4633,7 +4635,7 @@ async function replayVideoExportSource(replay: ReplayRecord): Promise<ReplayVide
   }
   try {
     await assertReplayVideoPathAllowed(sourcePath);
-    if (!video.containerFinalized) {
+    if (!video.containerFinalized && !video.normalizeNativeHigh) {
       await makeReplayVideoSeekable(sourcePath, video.mimeType).catch(() => false);
     }
     const videoStats = await stat(sourcePath);
@@ -6488,21 +6490,24 @@ function compactDeckGuideCard(card: DeckGuideCardRef): CompactDeckShareCard {
   };
 }
 
-async function exportDeckPrepPdf(deckId: string, notebookOverride?: DeckNotebook): Promise<string> {
+let checklistCatalog: ChecklistPrint[] | undefined;
+async function checklistFor(deck: SavedDeck) {
+  checklistCatalog ??= JSON.parse(await readFile(assetPath("deck_checklist_prints.json"), "utf8")) as ChecklistPrint[];
+  return deckChecklistRows(parseDeckSnapshotForPdf(deck), checklistCatalog);
+}
+
+async function exportDeckPrepPdf(deckId: string, notebookOverride?: DeckNotebook, checklistPrints?: Record<string,string>): Promise<string> {
   const deck = await store.getSavedDeck(deckId);
   if (!deck) {
     throw new Error("Deck not found.");
   }
-  const notebook = enrichDeckNotebookForDeck(
-    notebookOverride?.deckId === deck.id ? notebookOverride : await store.getDeckNotebook(deck.id),
-    deck
-  );
+  const kind = checklistPrints ? "deck checklist" : "matchup prep";
   const defaultPath = join(
     app.getPath("documents"),
-    `RiftLite-${safeFileComponent(`${deck.title} matchup prep`, "matchup-prep")}-${new Date().toISOString().slice(0, 10)}.pdf`
+    `RiftLite-${safeFileComponent(`${deck.title} ${kind}`, "riftlite-deck")}-${new Date().toISOString().slice(0, 10)}.pdf`
   );
   const options: SaveDialogOptions = {
-    title: "Export printable RiftLite matchup prep PDF",
+    title: `Export printable RiftLite ${kind} PDF`,
     defaultPath,
     filters: [{ name: "PDF", extensions: ["pdf"] }]
   };
@@ -6512,7 +6517,10 @@ async function exportDeckPrepPdf(deckId: string, notebookOverride?: DeckNotebook
   }
   const filePath = result.filePath.toLowerCase().endsWith(".pdf") ? result.filePath : `${result.filePath}.pdf`;
   const logoDataUrl = await assetDataUrl("riftlite-logo-transparent.png").catch(() => "");
-  const html = buildDeckPrepPdfHtml(deck, notebook, logoDataUrl);
+  const html = checklistPrints
+    ? deckChecklistHtml(deck.title, await checklistFor(deck), checklistPrints)
+    : buildDeckPrepPdfHtml(deck, enrichDeckNotebookForDeck(
+      notebookOverride?.deckId === deck.id ? notebookOverride : await store.getDeckNotebook(deck.id), deck), logoDataUrl);
   const pdfWindow = new BrowserWindow({
     show: false,
     webPreferences: {
@@ -7678,7 +7686,7 @@ async function probeRecoveredReplayVideo(filePath: string): Promise<RecoveredRep
   };
 }
 
-async function importReplayMediaFromPath(sourcePath: string): Promise<ReplayRecord> {
+async function importReplayMediaFromPath(sourcePath: string, maintenance = false): Promise<ReplayRecord> {
   if (!isReplayMediaFilename(sourcePath)) {
     throw new Error("That file is not a supported WebM or MP4 replay recording.");
   }
@@ -7701,7 +7709,7 @@ async function importReplayMediaFromPath(sourcePath: string): Promise<ReplayReco
 
   const mimeType = replayMediaMimeType(importedPath);
   const probe = await probeRecoveredReplayVideo(importedPath);
-  const containerFinalized = await makeReplayVideoSeekable(importedPath, mimeType).catch(() => false);
+  const containerFinalized = await makeReplayVideoSeekable(importedPath, mimeType, maintenance ? "maintenance" : "manual");
   const importedStats = await stat(importedPath);
   const readable = await validateReplayVideoReadable(importedPath, importedStats.size, mimeType).catch(() => false);
   if (!readable) {
@@ -7789,10 +7797,12 @@ async function recoverInterruptedReplayVideosOnStartup(checkpoint?: () => void):
   checkpoint?.();
   const directory = replayVideoDirectory(settings);
   const storedReplays = [...await store.getReplays(), ...await store.getDeletedReplays()];
+  for (const replay of storedReplays) queueNativeHighConversion(replay);
   const knownVideoPaths = storedReplays
     .map((replay) => replay.video?.path?.trim())
     .filter((filePath): filePath is string => Boolean(filePath));
   checkpoint?.();
+  knownVideoPaths.push(...replayVideoPathsInFinalization, ...Array.from(replayVideoSessions.values(), s => s.path));
   const candidates = [...new Set((await Promise.all(
     [...new Set([directory, replayVideoStagingDirectory()])]
       .map(async (root) => {
@@ -7809,7 +7819,7 @@ async function recoverInterruptedReplayVideosOnStartup(checkpoint?: () => void):
   for (const filePath of candidates) {
     checkpoint?.();
     try {
-      const replay = await importReplayMediaFromPath(filePath);
+      const replay = await importReplayMediaFromPath(filePath, true);
       recovered += 1;
       void diagnostics?.record({
         id: `replay-video-crash-recovered-${Date.now()}-${randomUUID()}`,
@@ -7830,6 +7840,7 @@ async function recoverInterruptedReplayVideosOnStartup(checkpoint?: () => void):
         window.webContents.send("replay:updated", replay);
       }
     } catch (error) {
+      if (error instanceof GameplayMaintenanceDeferredError) throw error;
       await logStartupIssue(`interrupted replay video recovery failed (${basename(filePath)})`, error);
     }
   }
@@ -8260,6 +8271,7 @@ async function createWindow(): Promise<void> {
     show: false,
     webPreferences: {
       preload: preloadPath("appPreload"),
+      additionalArguments: IS_LOCAL_ATLAS_PLAY && process.env.RIFTLITE_LOCAL_SCOREPAD === "1" ? ["--riftlite-scorepad-preview"] : [],
       contextIsolation: true,
       nodeIntegration: false,
       webviewTag: true,
@@ -8902,6 +8914,7 @@ function registerIpc(): void {
     return tcgaReplayResearchCapture.getStatus().active;
   });
   handleTrustedAppIpc("capture:health:get", () => capture.getHealth());
+  handleTrustedAppIpc("atlas:game-breakdown-preview", (_event, id: unknown) => capture.getAtlasBreakdownPreview(id));
   handleTrustedAppIpc("capture:platform-switch-status", () => capture.getGamePlatformSwitchStatus());
   handleTrustedAppIpc("capture:force-review", (_event, platform: GamePlatform) => capture.forceReview(platform));
   handleTrustedAppIpc("capture:dismiss-review", () => capture.dismissMatchReview());
@@ -9138,7 +9151,12 @@ function registerIpc(): void {
     queueAccountCloudSync("Deck package imported");
     return imported;
   });
-  handleTrustedAppIpc("decks:prep:export-pdf", (_event, deckId: string, notebook?: DeckNotebook) => exportDeckPrepPdf(deckId, notebook));
+  handleTrustedAppIpc("decks:checklist", async (_event, deckId: string) => {
+    const deck = await store.getSavedDeck(deckId);
+    if (!deck) throw new Error("Deck not found.");
+    return checklistFor(deck);
+  });
+  handleTrustedAppIpc("decks:prep:export-pdf", (_event, deckId: string, notebook?: DeckNotebook, checklistPrints?: Record<string,string>) => exportDeckPrepPdf(deckId, notebook, checklistPrints));
   handleTrustedAppIpc("decks:prep:get-active", (_event, opponentLegend?: string) => getActiveDeckPrep(opponentLegend));
   handleTrustedAppIpc("clipboard:write-text", (_event, text: string) => {
     clipboard.writeText(String(text ?? ""));
@@ -9305,8 +9323,8 @@ function registerIpc(): void {
   handleTrustedAppIpc("replays:video:chunk", (_event, sessionId: string, chunk: ArrayBuffer | Uint8Array) => appendReplayVideoChunk(sessionId, chunk));
   handleTrustedAppIpc("replays:video:finish", (_event, sessionId: string, options: ReplayVideoFinalizeOptions) => finishReplayVideoCaptureFile(sessionId, options));
   handleTrustedAppIpc("replays:video:merge", (_event, segments: ReplayVideoAsset[], options: ReplayVideoMergeOptions) => mergeReplayVideoSegments(segments, options));
-  handleTrustedAppIpc("replays:video:attach", (_event, matchId: string, video: ReplayVideoAsset) => (
-    enqueueEnhancedInsightsDataMutation(() => attachReplayVideo(matchId, video))
+  handleTrustedAppIpc("replays:video:attach", (_event, matchId: string, video: ReplayVideoAsset, flags?: ReplayFlag[]) => (
+    enqueueEnhancedInsightsDataMutation(() => attachReplayVideo(matchId, video, flags))
   ));
   handleTrustedAppIpc("replays:video:discard", (_event, video: ReplayVideoAsset) => discardReplayVideoAsset(video));
   handleTrustedAppIpc("replays:video:delete-by-match", (_event, matchId: string) => (
@@ -9665,7 +9683,8 @@ function registerIpc(): void {
   });
   handleTrustedAppIpc("external:open", (event, url: string) => {
     assertTrustedAppIpcSender(event);
-    if (typeof url !== "string" || !url.trim() || url.length > 4_096) {
+    // An edited 1,500-character coaching message can be up to 13,500 bytes after URL encoding.
+    if (typeof url !== "string" || !url.trim() || url.length > (url.startsWith("mailto:") ? 16_384 : 4_096)) {
       throw new Error("External URL is invalid.");
     }
     return openExternalResource(url);
@@ -9681,6 +9700,7 @@ function registerIpc(): void {
   handleTrustedAppIpc("analytics:spotlight-click", (_event, payload: SpotlightClickPayload) => trackSpotlightClick(payload));
   handleTrustedAppIpc("analytics:live-takeover", (_event, payload) => queueLiveTakeoverTelemetry(store, payload));
   handleTrustedAppIpc("assets:url", (_event, relativePath: string) => assetDataUrl(relativePath));
+  handleTrustedAppIpc("coaches:directory", () => readCoachDirectory(IS_PACKAGED_SMOKE_TEST));
   handleTrustedAppIpc("battlefields:get", () => loadBattlefields());
   handleTrustedAppIpc("game-webview:focus", (_event, platform: GamePlatform) => {
     if (platform !== "atlas" && platform !== "tcga" && platform !== "sim") {
@@ -9840,6 +9860,9 @@ function registerIpc(): void {
     const event = senderPlatform ? validatedCaptureEvent(value, senderPlatform, isDev) : null;
     if (!event) {
       return;
+    }
+    if (event.kind === "match-start" || (event.kind === "match-snapshot" && event.payload.active === true)) {
+      replayVideoConversions.interrupt();
     }
     if (event.platform === "atlas" && (
       event.kind === "match-start" ||

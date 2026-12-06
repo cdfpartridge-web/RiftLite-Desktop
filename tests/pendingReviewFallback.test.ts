@@ -46,6 +46,7 @@ function harness() {
   const settings = { confirmationEnabled: true };
   const getMatches = vi.fn(() => pendingMatches);
   const dismissMatchReview = vi.fn();
+  const postgame = { notice: null, onStart: vi.fn(), dismiss: vi.fn() };
   const setSettings = vi.fn();
   const setMatches = vi.fn();
   let review: MatchDraft | null = null;
@@ -66,7 +67,7 @@ function harness() {
     },
     pendingReviewFallbackTimerRef: { current: undefined },
     pendingReviewFallbackGenerationRef: { current: 0 },
-    healthRef, setSettings, setMatches, setReviewDraft,
+    healthRef, setSettings, setMatches, setReviewDraft, postgame,
     prepareDraftForReview: (draft: MatchDraft) => draft,
     isReviewDismissed: () => false,
     normalizeReviewDraft: (draft: MatchDraft) => draft,
@@ -98,7 +99,7 @@ function harness() {
     receiveCaptureEvent(event: CaptureEvent): void;
   };
   return {
-    ...api, healthRef, settings, getMatches, dismissMatchReview, setSettings, setMatches, setReviewDraft,
+    ...api, healthRef, settings, getMatches, dismissMatchReview, setSettings, setMatches, setReviewDraft, postgame,
     get review() { return review; },
     runTimer() {
       const timer = timers.entries().next().value;
@@ -160,6 +161,7 @@ describe("automatic pending review fallback", () => {
     h.receiveCaptureEvent(start);
     h.runTimer();
     await h.completeRead([pending]);
+    expect(h.postgame.onStart).toHaveBeenCalledWith(start);
     expect(h.getMatches).not.toHaveBeenCalled();
     expect(h.setReviewDraft).not.toHaveBeenCalled();
   });

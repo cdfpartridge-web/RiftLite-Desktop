@@ -1,0 +1,139 @@
+/* The breakdown and log share a window. Size the report to its own column. */
+.atlas-review-layout[data-split="true"] { grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr); }
+.atlas-review-insights { container-type: inline-size; }
+.atlas-game-log-dialog:has([data-review]) .atlas-game-log-heading { padding-block: 14px; }
+.atlas-game-log-dialog:has([data-review]) .atlas-game-log-heading h2 { margin-block: 3px; }
+.breakdown-scoreboard {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: stretch;
+  isolation: isolate; overflow: hidden; min-height: 114px; border: 1px solid #364e5d; border-radius: 10px;
+  background: linear-gradient(100deg, #183e40, #142733 40%, #172633 60%, #4b3830);
+}
+.review-score-player { position: relative; display: flex; align-items: flex-end; min-width: 0; padding: 12px 16px; isolation: isolate; }
+.review-score-player[data-side="1"] { justify-content: flex-end; text-align: right; }
+.review-legend-portrait {
+  width: min(100%, 225px); aspect-ratio: 224/142; position: absolute; top: 0; bottom: 0; left: 0; margin-block: auto; z-index: -2;
+  background-repeat: no-repeat;
+  mask-image: linear-gradient(to right, #000 52%, transparent 100%);
+}
+.review-score-player[data-side="1"] .review-legend-portrait { left: auto; right: 0; mask-image: linear-gradient(to left, #000 52%, transparent 100%); }
+.review-score-player::before {
+  position: absolute; content: ""; inset: 0; z-index: -1;
+  background: linear-gradient(0deg, #091521f5, #0b1928a8 23%, transparent 73%);
+  border-bottom: 3px solid #76cfc5;
+}
+.review-score-player[data-side="1"]::before { border-bottom-color: #d9a466; }
+.review-score-player-name { display: grid; gap: 1px; overflow-wrap: anywhere; line-height: 1.14; color: #fff; text-shadow: 0 1px 5px #08101e; }
+.review-score-player-name small { width: fit-content; padding: 2px 5px; color: #bff5ec; background: #0d202bdb; border-radius: 3px; font-size: 10px; font-weight: 650; }
+.review-score-player[data-side="1"] small { justify-self: end; color: #f7d8ae; }
+.review-score-player-name strong { font-size: clamp(16px, 3.8cqi, 29px); letter-spacing: -.035em; }
+.review-score-player-name > span { color: #dae7f0; font-size: 11px; }
+.review-score-result { display: grid; align-content: center; justify-items: center; gap: 1px; min-width: clamp(82px, 24cqi, 175px); padding: 9px 3px; color: #e6f1f7; }
+.review-score-result > span { font-size: 11px; font-weight: 650; color: #ccdae5; }
+.review-score-result em { font-style: normal; }
+.review-score-result em[data-result="Win"] { color: #a4ebd1; }
+.review-score-result em[data-result="Loss"] { color: #f1b99f; }
+.review-score-result > strong { display: flex; align-items: center; gap: 8px; font-size: clamp(34px, 7cqi, 55px); line-height: 1.06; font-variant-numeric: tabular-nums; letter-spacing: -.065em; color: #f5f7ed; }
+.review-score-result i { color: #78939c; font-style: normal; font-size: .55em; }
+.review-score-result .review-score-vs { font-size: 25px; }
+.review-score-result > small { font-size: 10px; line-height: 1.35; color: #abbfc8; }
+.atlas-breakdown .breakdown-sections { margin: 9px 0 14px; gap: 4px; }
+.atlas-breakdown .breakdown-sections button { font-size: 12px; min-height: 36px; padding-inline: 9px; }
+.review-overview, .review-overview-moments { display: grid; gap: 10px; }
+.atlas-breakdown .review-overview-moments > h4 { margin: 1px 0 0; font-size: 18px; letter-spacing: -.02em; }
+.review-overview-lead, .review-overview-more { display: grid; gap: 10px; }
+.review-overview-lead[data-pair="true"] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.review-overview-more { grid-template-columns: repeat(auto-fit, minmax(min(205px,100%), 1fr)); }
+.atlas-breakdown .breakdown-highlight, .review-chart-card {
+  min-width: 0; padding: 13px 14px; border: 1px solid #324958; border-radius: 8px; background: #142738;
+}
+.atlas-breakdown .breakdown-highlight {
+  --moment-colour: #a6ded9;
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px; text-align: left; color: #e7eff5;
+  font: inherit; white-space: normal; overflow-wrap: anywhere; cursor: pointer;
+  border-top: 2px solid var(--moment-colour);
+}
+.atlas-breakdown .breakdown-highlight[data-kind="hand"] { --moment-colour: #b8b2ee; background: #20283b; }
+.atlas-breakdown .breakdown-highlight[data-kind="runes"] { --moment-colour: #edc18e; background: #2c2b30; }
+.atlas-breakdown .breakdown-highlight[data-kind="exchange"] { --moment-colour: #f0b390; background: #2e2b32; }
+.atlas-breakdown .breakdown-highlight[data-kind="decision"] { --moment-colour: #f3d388; background: #2b2c31; }
+.atlas-breakdown .breakdown-highlight:hover { border-color: var(--moment-colour); }
+.review-highlight-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; color: var(--moment-colour); font-size: 11px; font-weight: 700; line-height: 1.25; }
+.review-highlight-meta > span { margin-left: auto; font-size: 11px; color: #cbd9e4; font-weight: 500; }
+.review-highlight-title { font-size: clamp(15px, 2.25cqi, 19px); line-height: 1.2; letter-spacing: -.025em; color: #f1f5fa; }
+.review-highlight-detail, .review-highlight-question { font-size: 12px; line-height: 1.45; color: #bfcfdd; }
+.review-highlight-question { color: #deebf2; }
+.review-highlight-action { display: flex; align-items: center; gap: 4px; margin-top: auto; padding-top: 3px; color: var(--moment-colour); font-size: 11px; font-weight: 650; }
+.review-score-shift { display: flex; align-items: center; gap: 10px; padding-block: 2px; font-size: clamp(25px, 4.5cqi, 34px); font-variant-numeric: tabular-nums; font-weight: 650; letter-spacing: -.06em; line-height: 1; }
+.review-score-shift > span { color: #a4b8c5; }
+.review-score-shift > svg { color: #7fb0ae; }
+.review-score-shift strong { color: #bef2e6; }
+.review-hand-range { display: flex; align-items: center; gap: 9px; color: var(--moment-colour); font-variant-numeric: tabular-nums; font-size: 11px; }
+.review-hand-range i { flex: 1; position: relative; height: 2px; background: var(--moment-colour); opacity: .85; }
+.review-hand-range i::before, .review-hand-range i::after { content: ""; position: absolute; inset: -2px auto auto 0; width: 6px; height: 6px; background: var(--moment-colour); border-radius: 100%; }
+.review-hand-range i::after { left: auto; right: 0; }
+.review-chart-card { background: #102130; }
+.review-chart-card > h4 { margin-bottom: 6px; }
+.review-chart-card .breakdown-graph { grid-template-rows: 98px auto; }
+.review-chart-card .breakdown-score-legend { margin: 0 0 6px; gap: 4px 12px; }
+.review-chart-card .breakdown-score-legend span, .review-chart-card .breakdown-caption { font-size: 11px; }
+.review-score-margin { fill: var(--gb-cyan); opacity: .18; }
+.review-score-margin[data-side="1"] { fill: var(--gb-gold); }
+.review-sparse { display: flex; gap: 8px; align-items: center; padding-block: 4px; font-size: 13px; color: #afc2cf; }
+.review-highlight-art { display: flex; gap: 5px; align-items: center; }
+.review-highlight-art:not(:has(> *)) { display: none; }
+.review-highlight-thumb { display: block; width: 44px; height: 44px; flex: 0 0 44px; border-radius: 5px; outline: 1px solid #8397ae50; outline-offset: -1px; }
+.review-field-scoring { display: grid; gap: 0; padding: 12px 14px; border: 1px solid #324958; border-radius: 8px; background: #102130; }
+.review-field-scoring h4 { margin-bottom: 7px; }
+.review-field-head, .review-field-row { display: grid; grid-template-columns: minmax(108px, 1.12fr) repeat(2,minmax(0,1fr)); gap: 12px; align-items: center; }
+.review-field-head { margin-bottom: 3px; color: #afc1d0; font-size: 11px; line-height: 1.25; }
+.review-field-head > :nth-child(2) { color: var(--gb-cyan); }
+.review-field-head > :nth-child(3) { color: var(--gb-gold); }
+.review-field-row { padding-block: 3px; min-height: 22px; border-top: 1px solid #273b49; }
+.review-field-row > span:first-child { font-size: 12px; overflow-wrap: anywhere; }
+.review-field-row[data-unnamed] { color: #abbdca; }
+.review-field-total, .atlas-breakdown button.review-field-total {
+  display: grid; align-items: center; grid-template-columns: 1fr 1.4em; gap: 5px; width: 100%; min-width: 0;
+  padding: 2px 0; text-align: right; font-size: 12px; color: #d9eaee; font-variant-numeric: tabular-nums;
+  background: transparent; border: 0;
+}
+.review-field-total > i { display: flex; min-width: 0; height: 7px; overflow: hidden; border-radius: 1px; background: #283d4c; }
+.review-field-total i span { height: 100%; background: var(--gb-cyan); }
+.review-field-total[data-side="1"] i span { background: repeating-linear-gradient(120deg,#e8ba79 0 4px,#b88b56 4px 6px); }
+.atlas-breakdown button.review-field-total:hover b { text-decoration: underline; }
+.review-field-scoring details summary { cursor: pointer; color: var(--gb-cyan); font-size: 12px; }
+.review-timing { display: grid; gap: 8px; min-width: 0; padding: 13px 14px; border: 1px solid #324958; border-radius: 8px; background: #102130; }
+.atlas-breakdown .review-timing h4, .review-timing-absent { display: flex; align-items: center; gap: 7px; margin: 0; }
+.review-timing h4 svg { color: var(--gb-cyan); }
+.atlas-breakdown .review-timing p, .atlas-breakdown .review-timing-absent { margin: 0; font-size: 12px; line-height: 1.45; color: var(--gb-muted); }
+.review-timing-totals { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; margin: 2px 0 0; }
+.review-timing-totals > div { display: grid; gap: 2px; min-width: 0; color: var(--gb-cyan); }
+.review-timing-totals [data-side="1"] { justify-items: end; color: var(--gb-gold); text-align: right; }
+.review-timing-totals dt { color: #cfdae2; font-size: 12px; overflow-wrap: anywhere; }
+.review-timing-totals dd { margin: 0; font-size: clamp(21px, 4.4cqi, 29px); line-height: 1.1; font-weight: 650; font-variant-numeric: tabular-nums; }
+.review-timing-bar { display: flex; height: 7px; overflow: hidden; border-radius: 3px; }
+.review-timing-bar > :first-child { background: var(--gb-cyan); }
+.review-timing-bar > :last-child { background: repeating-linear-gradient(120deg,#e8ba79 0 4px,#b88b56 4px 6px); }
+.atlas-breakdown button.review-timing-longest { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin-top: 4px; padding: 8px 0; border: 0; border-block: 1px solid #324958; border-radius: 0; background: none; color: #c8d8e4; font-size: 12px; text-align: start; }
+.review-timing-longest strong { display: inline-flex; align-items: center; gap: 3px; color: var(--gb-cyan); font-weight: 600; }
+.review-timing-longest:hover strong, .review-timing-turns button:hover { text-decoration: underline; }
+.review-timing-turns { min-width: 0; }
+.review-timing-turns summary { padding: 4px 0; cursor: pointer; color: var(--gb-cyan); font-size: 12px; }
+.review-timing-turns summary span { color: var(--gb-muted); }
+.review-timing-turns table { width: 100%; border-collapse: collapse; font-size: 12px; line-height: 1.35; }
+.review-timing-turns :is(th,td) { padding: 5px 4px; border-bottom: 1px solid #293e4d; text-align: left; overflow-wrap: anywhere; }
+.review-timing-turns thead th { color: #b9cbd7; font-size: 11px; font-weight: 600; }
+.review-timing-turns :is(th,td):nth-child(n+3) { text-align: right; font-variant-numeric: tabular-nums; }
+.review-timing-turns td:nth-child(3) { color: var(--gb-cyan); }
+.review-timing-turns td:nth-child(4) { color: var(--gb-gold); }
+.atlas-breakdown .review-timing-turns button { display: inline-flex; align-items: center; gap: 3px; padding: 3px 5px; border: 1px solid #375b67; border-radius: 4px; background: #122e39; color: #acede5; font-weight: 600; }
+.review-timing :is(button, summary):focus-visible { outline: 2px solid var(--gb-cyan); outline-offset: 2px; }
+.atlas-breakdown .breakdown-coverage { margin-top: 12px; }
+@container (max-width: 515px) {
+  .review-overview-lead[data-pair="true"], .review-overview-more { grid-template-columns: 1fr; }
+  .review-score-player { padding: 9px; }
+  .breakdown-scoreboard { min-height: 85px; }
+  .review-score-result { min-width: 71px; }
+  .review-chart-card .breakdown-graph { grid-template-rows: 80px auto; }
+  .atlas-breakdown .breakdown-sections { gap: 1px; }
+  .atlas-breakdown .breakdown-sections button { padding-inline: 6px; }
+}

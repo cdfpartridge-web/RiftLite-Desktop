@@ -52,6 +52,23 @@ function event(kind: CaptureEvent["kind"], payload: Record<string, unknown>, at 
 }
 
 describe("MatchSessionTracker", () => {
+  it.each([
+    ["atlas-authoritative-packet", "THIRD", 7],
+    ["atlas-partial-authoritative-packet", "THIRD", 8],
+    ["atlas-score-track", "THIRD", 8],
+    ["atlas-authoritative-packet", "ANOTHER", 8]
+  ] as const)("records corrected points only from the current complete Atlas board (%s / %s)", (source, instance, expected) => {
+    const tracker = new MatchSessionTracker();
+    const board = { active: true, roomCode: "THIRD", atlasGameInstanceId: "THIRD", format: "Bo1" };
+    tracker.ingest(event("match-start", { ...board, score: { me: "3", opp: "8", source: "atlas-authoritative-packet" } },
+      "2026-11-26T16:00:38Z", "atlas"));
+    tracker.ingest(event("match-snapshot", { ...board, atlasGameInstanceId: instance, score: { me: "3", opp: "7", source } },
+      "2026-11-26T16:00:41Z", "atlas"));
+    const review = tracker.buildDraft("atlas", event("match-end", { active: false, reason: "manual-force-review", roomCode: "LOBBY" },
+      "2026-11-26T16:02:18Z", "atlas"), settings);
+    expect(review.games[0]).toMatchObject({ myPoints: 3, oppPoints: expected });
+  });
+
   it.each(["atlas", "tcga", "sim"] as const)("keeps %s diagnostics out of session state", (platform) => {
     const tracker = new MatchSessionTracker();
     const debug = event("debug", { active: true, opponentName: "Other Rival", score: { me: "0", opp: "0" } }, "2026-09-13T10:10:00.000Z", platform);
@@ -1509,6 +1526,37 @@ describe("MatchSessionTracker", () => {
         "https://assets.riftatlas-workers.com/riftbound/cards/original/SFD-213.webp"
       ]
     ]);
+  });
+
+  it.each([true, false])("keeps a confirmed second Atlas game in its own slot on manual review (captured first game: %s)", (sawFirstGame) => {
+    const tracker = new MatchSessionTracker();
+    const observed = (kind: CaptureEvent["kind"], roomCode: string, time: string, payload: Record<string, unknown>) =>
+      event(kind, { active: true, format: "Bo3", opponentName: "Rival", roomCode, ...payload }, `2026-11-26T${time}.000Z`, "atlas");
+    if (sawFirstGame) {
+      tracker.ingest(observed("match-start", "FIRST", "10:19:42", { score: { me: 0, opp: 0 } }));
+      tracker.ingest(observed("match-snapshot", "FIRST", "10:26:35", { score: { me: 4, opp: 0 } }));
+    }
+    tracker.ingest(observed("match-start", "SECOND", "10:35:13", { reason: "atlas-room-changed", score: { me: 0, opp: 0 } }));
+    const confirm = observed("match-end", "SECOND", "10:41:19", {
+      reason: "result-text-detected", atlasResultKind: "game-result", endText: "Confirm Game 2 Winner",
+      atlasBo3GameNumber: 2, score: { me: 6, opp: 1 }, myBattlefield: "Targon's Peak"
+    });
+    tracker.ingest(confirm);
+    tracker.holdCurrentGame("atlas", confirm);
+    tracker.ingest(observed("match-start", "THIRD", "10:41:22", { score: { me: 0, opp: 0 } }));
+    tracker.ingest(observed("match-snapshot", "THIRD", "10:50:53", { score: { me: 6, opp: 4 }, myBattlefield: "The Academy" }));
+    const review = tracker.buildDraft("atlas", observed("match-end", "", "10:55:55", {
+      active: false, reason: "manual-force-review", forceReview: true
+    }), settings);
+
+    expect(review.games.map(g => [g.gameNumber, g.myPoints, g.oppPoints, g.result])).toEqual([
+      [1, sawFirstGame ? 4 : undefined, sawFirstGame ? 0 : undefined, "Incomplete"],
+      [2, 6, 1, "Win"], [3, 6, 4, "Incomplete"]
+    ]);
+    expect(review.games[1].myBattlefield).toBe("Targon's Peak");
+    expect(review.games[2].myBattlefield).toBe("The Academy");
+    expect(review.result).toBe("Incomplete");
+    expect(review.score).toBe("1-0");
   });
 
   it("repairs a stale Atlas bridge row with the confirmed Game 2 result evidence", () => {

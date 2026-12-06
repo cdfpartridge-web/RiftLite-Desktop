@@ -29,9 +29,9 @@ function riftAtlasCardImageUrl(cardCode: string): string {
 }
 
 const LEGEND_IMAGE_URLS: Record<string, string> = {
-  "Riven": "https://cdn.piltoverarchive.com/cards/RAD-149.webp",
+  "Riven": "https://cmsassets.rgpub.io/sanity/images/dsfx7636/game_data_live/342befcaab98642a2348bd2f6fdb92c68563b6d7-744x1039.png?accountingTag=RB",
   "Evelynn": "https://cdn.piltoverarchive.com/cards/RAD-153.webp",
-  "Mordekaiser": "https://cdn.piltoverarchive.com/temporary/1790861904340-69cuehy8is7.png",
+  "Mordekaiser": "https://cmsassets.rgpub.io/sanity/images/dsfx7636/game_data_live/90ec3319518771820909592eee963d34dab037bc-744x1039.png?accountingTag=RB",
   "Ekko": "https://cmsassets.rgpub.io/sanity/images/dsfx7636/game_data_live/8ca3ef446631784ce1d261e30f6a163843ffcb2b-744x1039.png?accountingTag=RB",
   "Ziggs": "https://cmsassets.rgpub.io/sanity/images/dsfx7636/game_data_live/69899f4d5e05ff0a060b9f38894cd77f9e17d195-744x1039.png?accountingTag=RB",
   "Orianna": "https://cmsassets.rgpub.io/sanity/images/dsfx7636/game_data_live/d1f940425d4d913d8f56c017254343bc898f4892-744x1039.png?accountingTag=RB",
@@ -133,6 +133,20 @@ const LEGEND_CARD_CODE_MAP: Record<string, string> = {
 
 export function legendImageUrl(legend: string): string {
   return LEGEND_IMAGE_URLS[legend] ?? LEGEND_IMAGE_URLS[legend.split(",")[0]?.trim() ?? ""] ?? "";
+}
+
+const standardPrints = new Map<string, string>();
+for (const [printId, name, urls, hashes] of LEGEND_PRINTS) {
+  const legend = canonicalLegendName(name);
+  const art = legendImageUrl(legend).split(/[?#]/)[0];
+  if (cardCodes(art)[0] === printId || urls.some(url => url.split(/[?#]/)[0] === art) || hashes.includes(imageHash(art))) {
+    standardPrints.set(legend, printId);
+  }
+}
+
+/** Use the usual gameplay printing when a deck or replay supplied only a legend name. */
+export function standardLegendPrintId(name: string): string {
+  return standardPrints.get(canonicalLegendName(name)) ?? "";
 }
 
 export function legendFromImageUrl(value: unknown): string {

@@ -9,6 +9,21 @@ function normalizeAtlasRoomCode(value: unknown): string {
 export const ATLAS_INACTIVE_END_GRACE_MS = 30_000;
 export const ATLAS_CONFIRMED_FORMAT_LANDING_GRACE_MS = 2_000;
 
+export function atlasBoardLegendFields(
+  active: boolean,
+  player: "my" | "opponent",
+  legend: { name: string; code: string; image: string }
+): Record<string, string> {
+  // Atlas can leave an old legend visible in the lobby after the board closes.
+  // Omit missing observations too, so a temporary overlay preserves the last known card.
+  if (!active || !(legend.name || legend.code || legend.image)) return {};
+  return {
+    [`${player}Champion`]: legend.name,
+    [`${player}ChampionCode`]: legend.code,
+    [`${player}ChampionImage`]: legend.image
+  };
+}
+
 function atlasUrl(value: unknown): URL | null {
   if (typeof value !== "string") {
     return null;

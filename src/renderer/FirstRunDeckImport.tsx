@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Check, FileText, Link2, LoaderCircle, Plus } from "lucide-react";
 import type { DeckImportChoice, DeckImportResult, SavedDeck } from "../shared/types.js";
 import { DeckImportDecision } from "./DeckImportDecision.js";
+import { deckImportErrorMessage } from "../shared/deckImport.js";
 import "./styles/first-run-deck-import.css";
 
 export interface FirstRunDeckImportProps {
@@ -55,7 +56,7 @@ export function FirstRunDeckImport({ onImport, onImported, onBusyChange }: First
       else setText("");
     } catch (cause) {
       if (mountedRef.current) {
-        setError(cause instanceof Error && cause.message ? cause.message : "The deck could not be imported. Check your link or list and try again.");
+        setError(deckImportErrorMessage(cause));
       }
     } finally {
       busyRef.current = false;
@@ -76,7 +77,7 @@ export function FirstRunDeckImport({ onImport, onImported, onBusyChange }: First
     </div>
     {kind === "url" ? <label className="first-run-setup__field" htmlFor="first-run-deck-link">
       <span>Public deck link</span>
-      <input id="first-run-deck-link" type="text" inputMode="url" autoComplete="off" spellCheck={false} value={url} disabled={busy} placeholder="https://piltoverarchive.com/decks/view/..." onChange={(event) => { setUrl(event.currentTarget.value); setError(""); setImportedTitle(""); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.stopPropagation(); void importDeck(); } }} />
+      <input id="first-run-deck-link" type="text" inputMode="url" autoComplete="off" spellCheck={false} value={url} disabled={busy} placeholder="https://piltoverarchive.com/decks/..." onChange={(event) => { setUrl(event.currentTarget.value); setError(""); setImportedTitle(""); }} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); event.stopPropagation(); void importDeck(); } }} />
     </label> : <label className="first-run-setup__field" htmlFor="first-run-deck-list">
       <span>Deck list</span>
       <textarea id="first-run-deck-list" rows={7} autoComplete="off" spellCheck={false} value={text} disabled={busy} placeholder={"My deck\n\nLegend\n1 Ahri, Alluring\n\nMain Deck\n3 Falling Star"} onChange={(event) => { setText(event.currentTarget.value); setError(""); setImportedTitle(""); }} />

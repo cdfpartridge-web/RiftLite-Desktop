@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import registry from "../resources/riftbound_card_registry.json";
+import { resolveBundledCardImage, resolveCardArtwork, resolveBundledDeckArtwork, resolveDeckCardArtwork } from "../src/renderer/cardArtwork";
 import { generatedLegendPrintsSource } from "../scripts/generate-legend-prints.mjs";
 import { LEGEND_PRINTS } from "../src/shared/generatedLegendPrints";
 import { parseAtlasDeckTrackerFrame } from "../src/shared/atlasEventDeckTracker";
-import { legendFromImageUrl } from "../src/shared/legendImages";
+import { legendFromImageUrl, standardLegendPrintId } from "../src/shared/legendImages";
+import { buildMulliganLabRegistry, mulliganLabLegendCodeFromSnapshot, mulliganLabLegendOptions } from "../src/shared/mulliganLab";
 import { canonicalLegendName } from "../src/shared/legendNames";
 
 describe("legend print image identification", () => {
@@ -36,6 +38,39 @@ describe("legend print image identification", () => {
     expect(legendFromImageUrl("OGS-019")).toBe("Master Yi, Wuju Bladesman");
     expect(legendFromImageUrl("UNL-191")).toBe("Master Yi, Wuju Master");
     expect(legendFromImageUrl("UNL-231S")).toBe("Master Yi, Wuju Master");
+  });
+
+  it("matches the picture on Atlas and keeps literal Korean collector IDs distinct", () => {
+    const cards = new Map(registry.cards.map(card => [card.printId, card]));
+    for (const [alias, printId] of [
+      ["RAD-174AS", "RAD-174A*"], ["VEN-139AP", "VEN-139A"], ["KDA-001", "KDA-001*"],
+      ["KDA-002", "KDA-002*"], ["KDA-003", "KDA-003*"], ["KDA-004", "KDA-004*"],
+      ["W26-001", "W26-001"], ["OGN-303AS", "OGN-303A*"], ["/cards/OGN-303A.webp", "OGN-303A*"],
+      ["OGN-303A", "OGN-303A"]
+    ]) {
+      const card = cards.get(printId)!;
+      expect(legendFromImageUrl(alias), alias).toBe(canonicalLegendName(card.name));
+      expect(resolveBundledCardImage(alias), alias).toBe(card.imageUrl);
+    }
+    expect(resolveCardArtwork("OGN-303A", "/cards/OGN-303A.webp")).toBe(cards.get("OGN-303A*")!.imageUrl);
+    expect(resolveDeckCardArtwork({ cardId: "OGN-303A", imageUrl: "/cards/OGN-303A.webp" })).toBe(cards.get("OGN-303A*")!.imageUrl);
+    expect(resolveBundledDeckArtwork({ cardId: "FND-251", imageUrl: cards.get("OGN-251")!.imageUrl })).toBe(cards.get("FND-251")!.imageUrl);
+    expect(resolveBundledDeckArtwork({ cardId: "KDA-001", imageUrl: cards.get("OGN-255")!.imageUrl })).toBe(cards.get("KDA-001*")!.imageUrl);
+    expect(resolveDeckCardArtwork({ cardId: "KDA-001", imageUrl: cards.get("OGN-255")!.imageUrl })).toBe(cards.get("KDA-001*")!.imageUrl);
+  });
+
+  it("keeps every verified legend available to deck analysis and keeps the usual artwork for name-only lookups", () => {
+    const lab = buildMulliganLabRegistry(registry);
+    for (const [id, name] of LEGEND_PRINTS) {
+      expect(lab.byCode.get(id)?.name, id).toBe(name);
+      expect(standardLegendPrintId(name), name).not.toBe("");
+    }
+    const options = new Map(mulliganLabLegendOptions(lab).map(card => [card.name, card.code]));
+    expect(options.get("Jinx, Loose Cannon")).toBe("OGN-251");
+    expect(options.get("Yasuo, Unforgiven")).toBe("OGN-259");
+    expect(options.get("Seraphine, Starry-Eyed Songstress")).toBe("RAD-151");
+    expect(mulliganLabLegendCodeFromSnapshot(JSON.stringify({ legendCode: "RAD-174AS" }), lab)).toBe("RAD-174A*");
+    expect(mulliganLabLegendCodeFromSnapshot(JSON.stringify({ legendCode: "W26-001" }), lab)).toBe("W26-001");
   });
 
   it("recognizes an opponent from alternate legend artwork in an Atlas room without a name or code", () => {

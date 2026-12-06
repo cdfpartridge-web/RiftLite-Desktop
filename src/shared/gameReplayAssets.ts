@@ -1,4 +1,5 @@
 import type { MatchDraft, RawCaptureProcessingStatus, ReplayRecord } from "./types.js";
+import { isAtlasGameLogText } from "./atlasLogRows.js";
 
 export type GameReplayAssetKind = "web-replay" | "video" | "game-log";
 export type GameReplayAssetTone = "ready" | "pending" | "attention" | "neutral";
@@ -86,6 +87,9 @@ function videoAsset(input: GameReplayAssetsInput): GameReplayAsset {
     return { ...base, status: "File not found", tone: "attention", description: "This recording's local file is missing. Your interactive replay and game log are separate.", action: "setup", actionLabel: "Save location" };
   }
   if (video && (video.path || video.url)) {
+    if (video.normalizeNativeHigh) {
+      return { ...base, status: "Ready to watch", tone: "ready", description: "Watch the original now. RiftLite prepares the 1080p30 version between games.", action: "watch-video", actionLabel: "Watch video" };
+    }
     return { ...base, status: video.containerFinalized === false ? "Partial recording" : "Saved on this computer", tone: video.containerFinalized === false ? "attention" : "ready",
       description: video.containerFinalized === false ? "Open the recorded portion to review what was saved." : "Watch, annotate or export the game video.", action: "watch-video", actionLabel: "Watch video" };
   }
@@ -93,6 +97,28 @@ function videoAsset(input: GameReplayAssetsInput): GameReplayAsset {
     ? "Video files stay on the computer that recorded them."
     : input.videoRecordingEnabled ? "No video was saved for this game. Recording is enabled for future games." : "Enable video recording to save future games on this computer.",
     action: "setup", actionLabel: "Set up" };
+}
+
+export const replayMediaLabels = {
+  web: "Interactive replay", video: "Video", frames: "Still frames", partial: "Partial video",
+  log: "Game log", capture: "Local capture", record: "Match record", unavailable: "Recording unavailable"
+} as const;
+export type ReplayMediaKind = keyof typeof replayMediaLabels;
+
+export function replayMediaKind(replay?: ReplayRecord, match: MatchDraft | undefined = replay?.matchSnapshot): ReplayMediaKind {
+  const web = webReplayAsset({ replay, match, accountReady:false, webCaptureEnabled:false, videoRecordingEnabled:false, gameLogAvailable:false });
+  if (web.action === "watch-web") return "web";
+  if (replay?.video?.path || replay?.video?.url) return replay.video.containerFinalized === false && !replay.video.normalizeNativeHigh ? "partial" : "video";
+  if (replay?.visualFrames?.length) return "frames";
+  if (replay?.rawCapture?.localPath) return "capture";
+  if (replay?.payloadUnavailable) return "unavailable";
+  if ((replay?.platform || match?.platform) === "atlas" && match?.keepReplay !== false) {
+    const hasRows = (event: NonNullable<ReplayRecord["events"]>[number]) =>
+      Array.isArray(event.payload.rows) && event.payload.rows.some(row => row && typeof row.text === "string" && isAtlasGameLogText(row.text));
+    if (replay?.structuredEvents?.some(e => (e.evidence?.source === "game-log" || e.id.includes(":row:")) && isAtlasGameLogText(e.text || ""))
+      || replay?.events?.some(hasRows) || match?.rawEvidence?.some(hasRows)) return "log";
+  }
+  return "record";
 }
 
 export function deriveGameReplayAssets(input: GameReplayAssetsInput): GameReplayAsset[] {

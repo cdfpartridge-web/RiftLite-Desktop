@@ -1,46 +1,58 @@
 import type { WebReplayUploadQueueItem } from "./types.js";
 import { webReplayQueueItemCanBeKeptLocalOnly } from "./replayDelivery.js";
 
-export interface WebReplayKeepLocalCandidate {
-  captureSessionId: string;
-  title: string;
+interface WebReplayStopCandidate extends Pick<WebReplayUploadQueueItem, "captureSessionId" | "platform" | "title"> {
+  delivery: "upload" | "discord";
 }
 
-export function webReplayKeepLocalCandidates(queue: readonly WebReplayUploadQueueItem[]): WebReplayKeepLocalCandidate[] {
-  const candidates = new Map<string, WebReplayKeepLocalCandidate>();
+function webReplayHasOutstandingDiscord(item: WebReplayUploadQueueItem): boolean {
+  return item.recommendedAction === "review-result" || Boolean(item.discordShareBlockedReason)
+    || ["pending", "failed", "partial"].includes(item.discordShareStatus || "");
+}
+
+export function webReplayDiscordCanBeStopped(item: WebReplayUploadQueueItem): boolean {
+  return (item.stage === "ready" || item.processingStatus === "ready")
+    && !item.operationInProgress && webReplayHasOutstandingDiscord(item);
+}
+
+export function webReplayStopCandidates(queue: readonly WebReplayUploadQueueItem[]): WebReplayStopCandidate[] {
+  const candidates = new Map<string, WebReplayStopCandidate>();
   const excluded = new Set<string>();
   for (const item of queue) {
-    if ((item.operationInProgress !== false && !["captured", "queued", "failed", "paused"].includes(item.stage))
-      || !webReplayQueueItemCanBeKeptLocalOnly(item)) {
+    const keepLocal = (item.operationInProgress === false || ["captured", "queued", "failed", "paused"].includes(item.stage))
+      && webReplayQueueItemCanBeKeptLocalOnly(item);
+    const delivery = keepLocal ? "upload" : webReplayDiscordCanBeStopped(item) ? "discord" : null;
+    const previous = candidates.get(item.captureSessionId);
+    if (!delivery || (previous && (previous.delivery !== delivery || previous.platform !== item.platform))) {
       excluded.add(item.captureSessionId);
       continue;
     }
-    candidates.set(item.captureSessionId, { captureSessionId: item.captureSessionId, title: item.title });
+    candidates.set(item.captureSessionId, { captureSessionId: item.captureSessionId, platform: item.platform, title: item.title, delivery });
   }
   // The queue API addresses captures by ID, including any duplicate aliases.
   return [...candidates.values()].filter((item) => !excluded.has(item.captureSessionId));
 }
 
-export async function keepWebReplayUploadsLocalOnly(
-  candidates: readonly WebReplayKeepLocalCandidate[],
-  removeFromQueue: (captureSessionId: string) => Promise<void>,
+export async function stopWebReplayDeliveries(
+  candidates: readonly WebReplayStopCandidate[],
+  stop: (item: WebReplayStopCandidate) => Promise<void>,
   onProgress?: (completed: number, total: number) => void
-): Promise<{ keptCount: number; failures: Array<WebReplayKeepLocalCandidate & { error: string }> }> {
+): Promise<{ stoppedCount: number; failures: Array<WebReplayStopCandidate & { error: string }> }> {
   // Freeze the confirmed selection before awaiting; later captures are not included.
   const snapshot = [...new Map(candidates.map((item) => [item.captureSessionId, { ...item }])).values()];
-  const failures: Array<WebReplayKeepLocalCandidate & { error: string }> = [];
-  let keptCount = 0;
+  const failures: Array<WebReplayStopCandidate & { error: string }> = [];
+  let stoppedCount = 0;
   for (const item of snapshot) {
     try {
       // Keep the existing service's capture lock and online-replay protection.
-      await removeFromQueue(item.captureSessionId);
-      keptCount += 1;
+      await stop(item);
+      stoppedCount += 1;
     } catch (error) {
-      failures.push({ ...item, error: error instanceof Error ? error.message : "The upload could not be removed from the queue." });
+      failures.push({ ...item, error: error instanceof Error ? error.message : "The delivery could not be stopped." });
     }
-    onProgress?.(keptCount + failures.length, snapshot.length);
+    onProgress?.(stoppedCount + failures.length, snapshot.length);
   }
-  return { keptCount, failures };
+  return { stoppedCount, failures };
 }
 
 export const WEB_REPLAY_WARNING_DISMISSALS_STORAGE_KEY = "riftlite-web-replay-warning-dismissals-v1";
@@ -67,17 +79,19 @@ export function parseWebReplayWarningDismissals(value: string | null | undefined
     const parsed = JSON.parse(value) as unknown;
     if (!Array.isArray(parsed)) return [];
     return [...new Set(parsed
-      .filter((item): item is string => typeof item === "string" && item.length > 0 && item.length <= MAX_WEB_REPLAY_WARNING_KEY_LENGTH))]
-      .slice(-MAX_WEB_REPLAY_WARNING_DISMISSALS);
+      .filter((item): item is string => typeof item === "string" && item.length > 0 && item.length <= MAX_WEB_REPLAY_WARNING_KEY_LENGTH))];
   } catch {
     return [];
   }
 }
 
-export function addWebReplayWarningDismissal(current: readonly string[], key: string): string[] {
-  if (!key || key.length > MAX_WEB_REPLAY_WARNING_KEY_LENGTH) return [...current];
-  return [...current.filter((item) => item !== key), key]
-    .slice(-MAX_WEB_REPLAY_WARNING_DISMISSALS);
+export function addWebReplayWarningDismissals(current: readonly string[], keys: readonly string[], currentQueue: readonly WebReplayUploadQueueItem[]): string[] {
+  const added = new Set(keys.filter((key) => key.length > 0 && key.length <= MAX_WEB_REPLAY_WARNING_KEY_LENGTH));
+  const merged = [...current.filter((key) => !added.has(key)), ...added];
+  if (merged.length <= MAX_WEB_REPLAY_WARNING_DISMISSALS) return merged;
+  const retained = new Set(currentQueue.map(webReplayReadyWarningDismissalKey));
+  for (const key of merged.slice(-MAX_WEB_REPLAY_WARNING_DISMISSALS)) retained.add(key);
+  return merged.filter((key) => retained.has(key));
 }
 
 export function webReplayReadyWarningIsDismissed(
@@ -90,6 +104,16 @@ export function webReplayReadyWarningIsDismissed(
 
 /** Replay readiness and Discord delivery are independent; a dismissed board warning must not hide a sharing problem. */
 export function webReplayActivityItemVisible(item: WebReplayUploadQueueItem, dismissedKeys: readonly string[] = []): boolean {
-  if (item.stage !== "ready" || item.recommendedAction === "review-result" || item.discordShareStatus === "failed" || item.discordShareStatus === "partial") return true;
+  if (item.stage !== "ready" || item.operationInProgress || webReplayHasOutstandingDiscord(item)) return true;
   return Boolean(item.partialWarnings?.length) && !webReplayReadyWarningIsDismissed(item, dismissedKeys);
+}
+
+export function webReplayActivityNeedsAttention(item: WebReplayUploadQueueItem): boolean {
+  return item.stage === "failed" || item.stage === "paused" || item.recommendedAction === "review-result"
+    || Boolean(item.discordShareBlockedReason) || item.discordShareStatus === "failed" || item.discordShareStatus === "partial";
+}
+
+export function webReplayCanClearActivity(item: WebReplayUploadQueueItem): boolean {
+  return item.stage === "ready" && !item.operationInProgress && !webReplayHasOutstandingDiscord(item)
+    && Boolean(webReplayReadyWarningDismissalKey(item));
 }

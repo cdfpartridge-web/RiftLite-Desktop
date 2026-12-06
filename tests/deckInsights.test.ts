@@ -81,6 +81,14 @@ function match(patch: Partial<MatchDraft>): MatchDraft {
 }
 
 describe("deck insights", () => {
+  it("looks up the exact selected legend before any other signed or alternate print", () => {
+    const sources = ["OGN-303", "OGN-303*", "OGN-303A", "OGN-303A*"].map(code =>
+      ({ ...registry[0], code, name: "Ahri, Nine-Tailed Fox", imageUrl: code + ".webp" }));
+    for (const { code } of sources) {
+      const snapshotJson = JSON.stringify({ legend: "Ahri", legendEntry: { name: sources[0].name, cardId: code }, mainDeck: [] });
+      expect(buildDeckInsightComposition({ ...deck, snapshotJson }, sources).legendCard?.cardId).toBe(code);
+    }
+  });
   it("builds an exact, copy-weighted visual composition from the selected deck", () => {
     const report = buildDeckInsightComposition(deck, registry);
 

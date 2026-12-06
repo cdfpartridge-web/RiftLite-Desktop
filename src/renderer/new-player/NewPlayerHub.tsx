@@ -21,6 +21,9 @@ import { initialQuizProgress, NEW_PLAYER_QUIZ_KEY, parseQuizProgress, type NewPl
 import { DeckImportDecision } from "../DeckImportDecision";
 import { NewPlayerBasics } from "./NewPlayerBasics";
 import { NewPlayerCourseIntro } from "./NewPlayerCourseIntro";
+import { CourseTransferPanel } from "./CourseTransferPanel";
+import { LessonReport } from "./LessonReport";
+import { combineCourseTransfer, type CourseTransfer } from "../../shared/newPlayerTransfer";
 import { FloatingTutorialCoach } from "./FloatingTutorialCoach";
 import { NewPlayerQuiz } from "./NewPlayerQuiz";
 import { AtlasTutorialBoard } from "./AtlasTutorialBoard";
@@ -227,6 +230,16 @@ export function NewPlayerHub(props: NewPlayerHubProps) {
   }), []);
   function changeQuizProgress(next: NewPlayerQuizProgress) { sessionQuizProgress = next; setQuizProgress(next); }
   function changeQuizWarning(message: string) { sessionQuizWarning = message; setQuizStorageWarning(message); }
+  function previewTransfer(incoming: CourseTransfer) {
+    return combineCourseTransfer({ course: progressRef.current, quiz: loadQuizProgress() }, incoming);
+  }
+  function importTransfer(incoming: CourseTransfer) {
+    const merged = previewTransfer(incoming);
+    persist(merged.course);
+    changeQuizProgress(merged.quiz);
+    try { window.localStorage.setItem(NEW_PLAYER_QUIZ_KEY, JSON.stringify(merged.quiz)); changeQuizWarning(""); }
+    catch { changeQuizWarning("Your imported quiz answers are available for this session."); }
+  }
 
   function openLesson(id: string) {
     resetPlayback();
@@ -450,7 +463,7 @@ export function NewPlayerHub(props: NewPlayerHubProps) {
       if (event.key === "Escape" && dialog) { event.preventDefault(); setRestartDialog(false); return; }
       if (event.key !== "Tab") return;
       const scope = dialog ?? overlayRef.current;
-      const controls = Array.from(scope.querySelectorAll<HTMLElement>('button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),summary,[tabindex="0"]')).filter(item => !item.closest('[inert]') && item.getClientRects().length > 0);
+      const controls = Array.from(scope.querySelectorAll<HTMLElement>('button:not(:disabled),a[href],input:not(:disabled),textarea:not(:disabled),select:not(:disabled),summary,[tabindex="0"]')).filter(item => !item.closest('[inert]') && item.getClientRects().length > 0);
       const first = controls[0], last = controls[controls.length - 1];
       if (!first || !last) return;
       if (event.shiftKey && (document.activeElement === first || !scope.contains(document.activeElement))) { event.preventDefault(); last.focus(); }
@@ -485,6 +498,7 @@ export function NewPlayerHub(props: NewPlayerHubProps) {
           <ol><li data-done={NEW_PLAYER_BASICS.every(item => progress.readTopicIds.includes(item.id))}><BookOpen size={17} /><span>Understand the game<small>Cards, domains and your deck</small></span></li><li data-done={firstGameComplete}><Play size={17} /><span>Finish your first game<small>From the opening hand to point eight</small></span></li><li><Layers3 size={17} /><span>Find your first deck<small>Popular Piltover Archive lists</small></span></li></ol>
         </div>
       </section>
+      <CourseTransferPanel current={{ course: progress, quiz: quizProgress }} preview={previewTransfer} accept={importTransfer} copy={props.onCopyText} />
       <div className="nph-section-heading"><h3>What would you like to try?</h3></div>
       <div className="nph-path-cards">
         {[{id:"basics" as const,n:"01",title:"Get to know the cards",body:"Find your legend, look at what a rune pays for and see where your units go.",icon:BookOpen},{id:"lessons" as const,n:"02",title:"Play the guided game",body:"Take the turns yourself, with a guide to show you what you can do and why you might do it.",icon:Play},{id:"decks" as const,n:"03",title:"Choose your first deck",body:"Pick a list you’d like to play, look through its opening turns and save a copy.",icon:Layers3}].map(({id,n,title,body,icon:Icon}) => <button key={id} type="button" onClick={() => navigate(id)}><span className="nph-path-number">{n}</span><Icon size={23} /><h3>{title}</h3><p>{body}</p><span className="nph-link">Explore <ArrowRight size={16} /></span></button>)}
@@ -558,7 +572,7 @@ export function NewPlayerHub(props: NewPlayerHubProps) {
       {lessonContext && <aside className="nph-position-banner" data-kind={lessonContext.kind}><strong>{lessonContext.title}</strong><span>{lessonContext.position}</span>{activeLesson.path === "keywords" && <label className="nph-keyword-jump">Review an example<select aria-label="Review a keyword in this group" value="" onChange={event => { const scenario = NEW_PLAYER_KEYWORD_SCENARIOS.find(item => item.id === event.currentTarget.value); if (scenario) openKeywordScenario(scenario.groupId, `${scenario.id}-intro`, lessonReturn ?? (quizReview ? "quiz" : "lessons")); }}><option value="">Choose a keyword…</option>{NEW_PLAYER_KEYWORD_SCENARIOS.filter(item => item.groupId === activeLesson.id).map(item => <option key={item.id} value={item.id}>{item.keyword}</option>)}</select></label>}</aside>}
       <div className="nph-classroom-layout">
         <div className="nph-board-and-guide" inert={restartConfirm}><AtlasTutorialBoard disabled={restartConfirm || guideActing} practiceHelp={practiceHelp} practiceHelpLevel={practiceHelpLevel} onOpenExternal={openExternal} state={tutorial} step={displayStep ?? undefined} onAction={act} onUndo={rewindNarration} onReadingChange={reading => { if (reading) pauseGuide(true); }} />
-        {displayStep?.presentation !== "turn-start" && displayStep?.presentation !== "keyword-intro" && displayStep?.presentation !== "mulligan-intro" && displayStep?.presentation !== "lesson-intro" ? <FloatingTutorialCoach narrationPart={narrationPart} narrationNext={narrationNext} practiceHelp={practiceHelp} practiceHelpLevel={practiceHelpLevel} onPracticeHelp={() => practiceStepKey && setPracticeHelpState({key:practiceStepKey,level:practiceHelpLevel === 0 ? 1 : 2})} manualAdvance={narrationMode === "manual"} onOpenExternal={openExternal} lesson={activeLesson} state={displayCoachState!} step={displayStep} onContinue={() => act(activeStep?.expectedAction.type === "alternate-win-route" ? { type: "alternate-win-route" } : { type: "continue" })} continueLabel={finishKeywordLabel} exampleRange={exampleRange} onNext={finishLesson} onBack={rewindNarration} canBack={tutorial.stepIndex > (reviewStart.current?.stepIndex ?? 0) && !restartConfirm} isAuto={guideActing} isSettling={Boolean(guideHold)} onAdvance={advanceGuide} paused={guidePaused || !pageVisible || narrationMode === "manual"} onPause={narrationMode === "manual" ? undefined : () => pauseGuide(!guidePausedRef.current)} nextLabel={completionLabel} nextDescription={completionDetail} lastLesson={!reviewingLesson && !nextLesson}><CreatorGuides lessonId={activeLesson.id} onOpen={openExternal} /></FloatingTutorialCoach> : null}</div>
+        {displayStep?.presentation !== "turn-start" && displayStep?.presentation !== "keyword-intro" && displayStep?.presentation !== "mulligan-intro" && displayStep?.presentation !== "lesson-intro" ? <FloatingTutorialCoach narrationPart={narrationPart} narrationNext={narrationNext} practiceHelp={practiceHelp} practiceHelpLevel={practiceHelpLevel} onPracticeHelp={() => practiceStepKey && setPracticeHelpState({key:practiceStepKey,level:practiceHelpLevel === 0 ? 1 : 2})} manualAdvance={narrationMode === "manual"} onOpenExternal={openExternal} lesson={activeLesson} state={displayCoachState!} step={displayStep} onContinue={() => act(activeStep?.expectedAction.type === "alternate-win-route" ? { type: "alternate-win-route" } : { type: "continue" })} continueLabel={finishKeywordLabel} exampleRange={exampleRange} onNext={finishLesson} onBack={rewindNarration} canBack={tutorial.stepIndex > (reviewStart.current?.stepIndex ?? 0) && !restartConfirm} isAuto={guideActing} isSettling={Boolean(guideHold)} onAdvance={advanceGuide} paused={guidePaused || !pageVisible || narrationMode === "manual"} onPause={narrationMode === "manual" ? undefined : () => pauseGuide(!guidePausedRef.current)} nextLabel={completionLabel} nextDescription={completionDetail} lastLesson={!reviewingLesson && !nextLesson}>{displayStep && <LessonReport key={activeLesson.id + displayStep.id} lesson={activeLesson} step={displayStep} state={displayCoachState!} copy={props.onCopyText} openDiscord={() => void openExternal("https://discord.gg/KP3esbeBYF")} pause={() => pauseGuide(true)} />}<CreatorGuides lessonId={activeLesson.id} onOpen={openExternal} /></FloatingTutorialCoach> : null}</div>
         {restartConfirm ? <div className="nph-restart-overlay"><div className="nph-restart-dialog" role="alertdialog" aria-label={reviewStart.current?.stepIndex ? "Restart this example" : "Restart this lesson"} aria-describedby="nph-restart-description"><h3>{reviewStart.current?.stepIndex ? "Back to the start of this example?" : "Back to the start of this lesson?"}</h3><p id="nph-restart-description">Your other lessons stay saved.</p><div className="nph-actions"><button type="button" className="nph-primary" onClick={() => { resetPlayback(); changeTutorial(reviewStart.current ?? resetLessonState(tutorial)); setRestartDialog(false); }}>{reviewStart.current?.stepIndex ? "Restart example" : "Restart lesson"}</button><button type="button" className="nph-secondary" autoFocus onClick={() => setRestartDialog(false)}>Keep playing</button></div></div></div> : null}
       </div>
     </> }</section>, document.body) : null}

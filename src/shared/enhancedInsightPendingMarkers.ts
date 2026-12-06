@@ -182,6 +182,22 @@ export function removePersistedEnhancedInsightMarkers(
   return markers.filter((marker) => !persistedDecisionIds.has(marker.decision.id));
 }
 
+export function updatePendingEnhancedInsightMarkerNote(
+  markers: PendingEnhancedInsightMarker[],
+  session: Pick<PendingEnhancedInsightMarker, "platform" | "sessionStartedAt">,
+  flagId: string,
+  note: string,
+  updatedAt = new Date().toISOString()
+): PendingEnhancedInsightMarker[] {
+  const marker = markers.find((item) => item.platform === session.platform
+    && item.sessionStartedAt === session.sessionStartedAt
+    && item.decision.replayFlagId === flagId);
+  if (!marker || (marker.decision.note ?? "") === note) return markers;
+
+  const decision = { ...marker.decision, note, updatedAt };
+  return markers.map((item) => item === marker ? { ...marker, decision } : item);
+}
+
 function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value)
     ? value as Record<string, unknown>

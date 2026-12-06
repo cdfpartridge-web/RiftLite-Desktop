@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Pause, Play, SkipBack, SkipForward } from "l
 import cardRegistryData from "../../resources/riftbound_card_registry.json";
 import cardLookupData from "../../resources/tcga_card_lookup.json";
 import { riftboundCardCodeFromValue } from "../shared/cardIdentity";
+import { standardLegendPrintId } from "../shared/legendImages";
 import { resolveBundledCardImage, resolveCardArtwork } from "./cardArtwork";
 export { resolveBundledCardImage as resolveBundledReplayCardImage } from "./cardArtwork";
 import type {
@@ -909,9 +910,10 @@ function buildCardCodeByName(legacyData: unknown, registryData: unknown): Map<st
   const registryRoot = registryData && typeof registryData === "object" ? registryData as Record<string, unknown> : {};
   for (const value of Array.isArray(registryRoot.cards) ? registryRoot.cards : []) {
     const card = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
-    add(card.name, card.printId);
+    const printId = card.type === "Legend" && typeof card.name === "string" ? standardLegendPrintId(card.name) || card.printId : card.printId;
+    add(card.name, printId);
     if (Array.isArray(card.aliases)) {
-      for (const alias of card.aliases) add(alias, card.printId);
+      for (const alias of card.aliases) add(alias, printId);
     }
   }
   const root = legacyData && typeof legacyData === "object" ? legacyData as Record<string, unknown> : {};

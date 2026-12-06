@@ -7,7 +7,7 @@ const off: PlayCaptureReadinessInput = { interactiveReplay: "off", webCapturing:
 describe("Play capture readiness", () => {
   it("does not turn enabled preferences into an assertion of active capture", () => {
     const items = playCaptureReadiness({ ...off, interactiveReplay: "upload", videoEnabled: true, microphoneEnabled: true });
-    expect(items.map((item) => item.status)).toEqual(["Auto-upload", "Waiting for game", "Next recording"]);
+    expect(items.map((item) => item.status)).toEqual(["Auto-upload", "Click inside the game to prepare video", "Next recording"]);
     expect(items.every((item) => !item.recording)).toBe(true);
   });
   it("distinguishes an armed video source from recording", () => {

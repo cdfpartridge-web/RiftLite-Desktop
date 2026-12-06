@@ -1,4 +1,6 @@
-import { riftboundBasePrintCode, riftboundCardCodeFromValue } from "./cardIdentity.js";
+import { riftboundBasePrintCode, riftboundCardCodeFromValue, riftboundCompatiblePrintCode } from "./cardIdentity.js";
+import { isCardArtMirror } from "./cardImageSources.js";
+import { standardLegendPrintId } from "./legendImages.js";
 import { deckSnapshotHash } from "./deckNotebook.js";
 import {
   isLabReviewDue,
@@ -870,7 +872,11 @@ export function mulliganLabLegendOptions(registry: MulliganLabRegistry): Mulliga
   const cards = [...registry.byCode.values()]
     .filter((card) => card.type.toLowerCase() === "legend" && riftboundBasePrintCode(card.code) === card.code)
     .sort((left, right) => left.name.localeCompare(right.name) || left.code.localeCompare(right.code));
-  return [...new Map(cards.map((card) => [card.name, card])).values()];
+  const byName = new Map<string, MulliganLabRegistryCard>();
+  for (const card of cards) {
+    if (!byName.has(card.name) || card.code === standardLegendPrintId(card.name)) byName.set(card.name, card);
+  }
+  return [...byName.values()];
 }
 
 export function mulliganLabLegendCodeFromSnapshot(snapshotJson: string, registry: MulliganLabRegistry): string {
@@ -892,7 +898,8 @@ export function mulliganLabLegendCodeFromSnapshot(snapshotJson: string, registry
   ];
   for (const rawCode of candidates) {
     const code = savedSnapshotCode(rawCode);
-    if (code && registry.byCode.get(code)?.type.toLowerCase() === "legend") return code;
+    const card = registry.byCode.get(code) ?? registry.byCode.get(riftboundCompatiblePrintCode(code));
+    if (card?.type.toLowerCase() === "legend") return card.code;
   }
   return "";
 }
@@ -2502,7 +2509,8 @@ function trustedRegistryImageUrl(raw: unknown): string {
   if (typeof raw !== "string") return "";
   try {
     const url = new URL(raw);
-    return url.protocol === "https:" && (url.hostname === "cmsassets.rgpub.io" || url.hostname === "cdn.piltoverarchive.com") ? url.toString() : "";
+    const approved = url.origin === "https://cmsassets.rgpub.io" || url.origin === "https://cdn.piltoverarchive.com" || isCardArtMirror(url);
+    return approved && !url.username && !url.password ? url.toString() : "";
   } catch {
     return "";
   }

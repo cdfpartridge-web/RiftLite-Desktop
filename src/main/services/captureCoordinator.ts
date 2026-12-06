@@ -1,7 +1,8 @@
 import { BrowserWindow, Notification } from "electron";
 import { randomUUID } from "node:crypto";
-import type { CaptureEvent, CaptureHealth, GamePlatform, MatchDraft, MatchGame, PrivateHubSyncResult, ReplayFlag, ReplayRecord, ReplayScreenshotFrame, UserSettings } from "../../shared/types.js";
+import type { AtlasBreakdownPreview, AtlasBreakdownReady, CaptureEvent, CaptureHealth, GamePlatform, MatchDraft, MatchGame, PrivateHubSyncResult, ReplayFlag, ReplayRecord, ReplayScreenshotFrame, UserSettings } from "../../shared/types.js";
 import { replayWithIntelligence } from "../../shared/replayIntelligence.js";
+import { mergeLiveReplayFlags } from "../../shared/liveReplayFlags.js";
 import { CaptureDiagnostics } from "./captureDiagnostics.js";
 import { DeckService } from "./deckService.js";
 import { DeckTrackerService } from "./deckTrackerService.js";
@@ -192,6 +193,7 @@ export class CaptureCoordinator {
   private captureMaintenanceGate: { promise: Promise<void>; release: () => void } | null = null;
   private readonly pendingAtlasReviews = new Map<GamePlatform, PendingAtlasReview>();
   private readonly recentAtlasDraftPublications = new Map<GamePlatform, RecentAtlasDraftPublication>();
+  private heldAtlasBreakdown?: { sessionId: string; ready: AtlasBreakdownReady; preview: AtlasBreakdownPreview | null };
   private lastHealthEmitAt = 0;
   private lastHealthSignature = "";
 
@@ -213,6 +215,13 @@ export class CaptureCoordinator {
 
   getHealth(): CaptureHealth {
     return { ...this.health };
+  }
+
+  getAtlasBreakdownPreview(id: unknown): AtlasBreakdownPreview | null {
+    const held = this.heldAtlasBreakdown;
+    const session = this.tracker.get("atlas");
+    if (!held || held.ready.id !== id || held.sessionId !== session?.id || !session.atlasHeldResult) return null;
+    return held.preview;
   }
 
   recordBuildMarker(appVersion: string): void {
@@ -279,6 +288,17 @@ export class CaptureCoordinator {
   }
 
   private async handleEventNow(event: CaptureEvent): Promise<void> {
+    if (event.platform === "atlas" && event.payload.atlasCompletedGames &&
+      ["match-update", "match-snapshot", "match-start", "match-end"].includes(event.kind)) {
+      if (this.tracker.observeAtlasGameResults(event)) {
+        event = { ...event, kind: "match-end", payload: {
+          ...event.payload, reason: "atlas-series-decided", atlasResultKind: "match-terminal", endText: "Match complete"
+        } };
+      } else if (event.payload.reason === "atlas-confirmed-game-result") {
+        // Intermediate receipts update the series ledger without interrupting the board or sideboarding.
+        return;
+      }
+    }
     // Diagnostic snapshots can contain active/identity/score fields, but they
     // are not game events. Letting them enter the lifecycle can recreate a
     // finished session (and open another review when the next opponent joins).
@@ -377,6 +397,11 @@ export class CaptureCoordinator {
     const session = this.tracker.ingest(trackedEvent, {
       enhancedInsightsEnabled: settings?.enhancedInsightsEnabled === true
     });
+    if (this.heldAtlasBreakdown?.preview && trackedEvent.platform === "atlas" &&
+      (this.heldAtlasBreakdown.sessionId !== session?.id || !session?.atlasHeldResult ||
+        (trackedEvent.kind === "match-start" && session.currentGame.gameNumber > this.heldAtlasBreakdown.ready.gameNumber))) {
+      this.heldAtlasBreakdown.preview = null;
+    }
     void this.diagnostics.record(compactCaptureDiagnosticEvent(
       trackedEvent,
       session?.enhancedInsightsEnabledAtStart === true
@@ -497,6 +522,7 @@ export class CaptureCoordinator {
         this.recordMatchCaptureDecision(trackedEvent, atlasDecision);
         if (atlasDecision.action === "hold") {
           this.tracker.holdCurrentGame(finalEvent.platform, finalEvent);
+          this.offerHeldAtlasBreakdown(trackedEvent, atlasDecision.gameNumber, settings);
           this.deferAtlasReview(finalEvent, settings);
           this.health = {
             ...this.health,
@@ -534,6 +560,7 @@ export class CaptureCoordinator {
         }
         if (!atlasDecisionOpens && this.tracker.shouldHoldForBo3(finalEvent.platform, finalEvent)) {
           this.tracker.holdCurrentGame(finalEvent.platform, finalEvent);
+          this.offerHeldAtlasBreakdown(trackedEvent, atlasConfirmGameNumber(trackedEvent), settings);
           this.health = {
             ...this.health,
             state: "match-detected",
@@ -600,9 +627,34 @@ export class CaptureCoordinator {
     }
   }
 
-  private async saveDraftForReview(draft: MatchDraft, event: CaptureEvent): Promise<MatchDraft> {
+  private offerHeldAtlasBreakdown(event: CaptureEvent, gameNumber: number, settings: UserSettings | null): void {
+    if (event.platform !== "atlas" || !settings ||
+      (event.payload.atlasResultKind !== "game-result" && !isAtlasConfirmWinnerText(event))) return;
+    const session = this.tracker.get("atlas");
+    const held = session?.atlasHeldResult;
+    if (!session || !held) return;
+    const number = gameNumber || held.gameNumber;
+    const game = session.completedGames.find(item => item.gameNumber === number);
+    if (!game || game.result === "Incomplete") return;
+    // A winner-selection screen can appear before a choice is recorded.
+    // A finished score or an explicit outcome also needs to be present.
+    const finishedScore = typeof game.myPoints === "number" && typeof game.oppPoints === "number"
+      && game.myPoints !== game.oppPoints && Math.max(game.myPoints, game.oppPoints) >= 8;
+    if (!finishedScore && !/\b(?:you (?:win|won|lose|lost)|victory|defeat|draw|tied)\b/i.test(readPayloadString(event.payload.endText))) return;
+    if (this.heldAtlasBreakdown?.sessionId === session.id && this.heldAtlasBreakdown.ready.gameNumber >= number) return;
+    const preview = this.tracker.previewHeldAtlasGame(number, settings.username);
+    if (!preview) return;
+    const ready: AtlasBreakdownReady = {
+      id: randomUUID(), sessionStartedAt: session.startedAt, gameNumber: number,
+      myChampion: preview.match.myChampion, opponentChampion: preview.match.opponentChampion
+    };
+    this.heldAtlasBreakdown = { sessionId: session.id, ready, preview };
+    this.emit("atlas:game-breakdown-ready", ready);
+  }
+
+  private async saveDraftForReview(draft: MatchDraft, event: CaptureEvent): Promise<{draft: MatchDraft; persisted: boolean}> {
     try {
-      return await this.store.saveMatch(draft);
+      return { draft: await this.store.saveMatch(draft), persisted: true };
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       void this.diagnostics.record({
@@ -622,7 +674,7 @@ export class CaptureCoordinator {
         state: "review-needed",
         message: `${label(event.platform)} review opened; local storage will retry when you save.`
       };
-      return draft;
+      return { draft, persisted: false };
     }
   }
 
@@ -638,12 +690,24 @@ export class CaptureCoordinator {
       return null;
     }
 
-    const savedDraft = await this.saveDraftForReview(draft, event);
+    const { draft: savedDraft, persisted } = await this.saveDraftForReview(draft, event);
     if (options.emitCaptureEvent !== false && this.shouldEmitRendererEvent(event)) {
       this.emit("capture:event", compactCaptureEvent(event));
     }
     this.recordMatchDraftFinalGuard(event, savedDraft, callSite, guard);
     this.emit("match:draft", savedDraft);
+    if (savedDraft.platform === "atlas") {
+      this.heldAtlasBreakdown = undefined;
+      if (persisted && callSite !== "force-review" && !readPayloadBoolean(event.payload.forceReview)
+        && savedDraft.result !== "Incomplete" && savedDraft.keepReplay !== false && !savedDraft.deletedAt) {
+        const gameNumber = Math.max(1, ...savedDraft.games.filter(game => game.result !== "Incomplete").map(game => game.gameNumber));
+        const ready: AtlasBreakdownReady = {
+          id: savedDraft.id, matchId: savedDraft.id, sessionStartedAt: savedDraft.capturedAt,
+          gameNumber, myChampion: savedDraft.myChampion, opponentChampion: savedDraft.opponentChampion
+        };
+        this.emit("atlas:game-breakdown-ready", ready);
+      }
+    }
     this.rememberAtlasDraftPublication(savedDraft, event);
     if (options.notify !== false) {
       void this.notifyDraft(savedDraft, event, callSite);
@@ -1064,6 +1128,15 @@ export class CaptureCoordinator {
       this.deferredReplayFinalizationByMatchId.delete(prepared.draft.id);
       return;
     }
+    // The review may already be open. Make the saved turn log available while
+    // the raw attachment is still being prepared, or when raw capture is off.
+    if (replay?.platform === "atlas") {
+      try {
+        this.emit("replay:updated", replay);
+      } catch {
+        // Closing the window must not interrupt replay finalisation.
+      }
+    }
     try {
       await this.finalizeRawCaptureForMatch?.(rawCaptureIdentity, replay);
       this.deferredReplayFinalizationByMatchId.delete(prepared.draft.id);
@@ -1426,17 +1499,13 @@ export class CaptureCoordinator {
       const replay = (await this.store.getReplays().catch(() => []))
         .find((candidate) => candidate.matchId === result.id || candidate.matchSnapshot?.id === result.id);
       if (replay) {
-        const flagsById = new Map((replay.flags ?? []).map((flag) => [flag.id, flag]));
-        for (const flag of enhancedInsightReplayFlags(result, replay.id)) {
-          flagsById.set(flag.id, { ...flagsById.get(flag.id), ...flag });
-        }
         try {
-          await this.store.saveReplay({
-            ...replay,
+          await this.store.updateReplay(replay.id, (current) => ({
+            ...current,
             matchSnapshot: result,
-            flags: [...flagsById.values()],
+            flags: mergeLiveReplayFlags(current.flags, enhancedInsightReplayFlags(result, current.id)),
             enhancedInsights: enhancedInsightReplayMetadata(result)
-          });
+          }));
         } catch (error) {
           this.health = {
             ...this.health,
@@ -2712,8 +2781,8 @@ function enhancedInsightReplayFlags(draft: MatchDraft, replayId: string): Replay
       targetType: decision.eventId ? "turn" : "replay",
       targetId: decision.eventId || replayId,
       targetLabel: typeof decision.timeMs === "number"
-        ? `Decision at ${Math.max(0, Math.round(decision.timeMs / 1000))}s`
-        : "Marked decision",
+        ? `Bookmark at ${Math.max(0, Math.round(decision.timeMs / 1000))}s`
+        : "Bookmarked play",
       type: decision.assessment === "good-line"
         ? "good-line"
         : decision.assessment === "missed"
@@ -2721,8 +2790,8 @@ function enhancedInsightReplayFlags(draft: MatchDraft, replayId: string): Replay
           : decision.family === "battlefield"
             ? "battlefield-decision"
             : "key-turn",
-      label: "Review decision",
-      note: decision.note?.trim() || "Marked during the live match for later review.",
+      label: "Play bookmark",
+      note: decision.note?.trim() ?? "",
       capturedAt: decision.capturedAt || decision.createdAt,
       createdAt: decision.createdAt,
       ...(decision.updatedAt ? { updatedAt: decision.updatedAt } : {}),
@@ -2748,6 +2817,16 @@ function withConfiguredCaptureContext(event: CaptureEvent, configuredUsername: s
     return { ...event, payload };
   }
 
+  // The landing page can display both Legends from a previous game. Leave
+  // the session's last board observations in place when Atlas returns there.
+  if (payload.active === false && isAtlasRootLanding(event.url)) {
+    delete payload.myChampion;
+    delete payload.myChampionCode;
+    delete payload.myChampionImage;
+    delete payload.opponentChampion;
+    delete payload.opponentChampionCode;
+    delete payload.opponentChampionImage;
+  }
   const knownLocal = [
     configuredUsername,
     readPayloadString(payload.myName),
@@ -2902,6 +2981,7 @@ function rawCaptureFinishIdentity(draft: MatchDraft, endEvent: CaptureEvent): Ca
     title: `${draft.myChampion || "Unknown"} vs ${draft.opponentChampion || "Unknown"}`,
     capturedAt: draft.capturedAt,
     completedAt: endEvent.capturedAt,
+    atlasHistoryMarkers: draft.atlasHistoryMarkers,
     match: rawCaptureMatchSummaryFromDraft(draft),
     // This runs when the review is created, before the user confirms it.
     // TCGA keeps the private candidate until matches:confirm calls again.

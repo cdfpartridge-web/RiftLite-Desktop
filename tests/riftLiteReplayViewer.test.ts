@@ -76,6 +76,21 @@ describe("RiftLiteReplayViewer card artwork", () => {
     expect(markup).not.toContain(`src="${base}"`);
   });
 
+  it("renders a captured signed legend when Atlas supplies the standard legend's code", () => {
+    const signed = resolveBundledReplayCardImage("OGN-301*");
+    const markup = renderToStaticMarkup(createElement(RiftLiteReplayViewer, {
+      model: modelForCard({ code: "OGN-251", name: "Jinx, Loose Cannon", imageUrl: signed })
+    }));
+    expect(markup).toContain(`src="${signed}"`);
+    expect(markup).not.toContain(`src="${resolveBundledReplayCardImage("OGN-251")}"`);
+  });
+
+  it("displays the original legend when the replay recorded only a name", () => {
+    const markup = renderToStaticMarkup(createElement(RiftLiteReplayViewer, { model: modelForCard({ name: "Yasuo, Unforgiven" }) }));
+    expect(markup).toContain(`src="${resolveBundledReplayCardImage("OGN-259")}"`);
+    expect(markup).not.toContain(`src="${resolveBundledReplayCardImage("FND-259")}"`);
+  });
+
   it("renders captured artwork when only a different bundled printing exists", () => {
     const base = resolveBundledReplayCardImage("UNL-226");
     expect(resolveBundledReplayCardImage("UNL-226B")).toBe(base);

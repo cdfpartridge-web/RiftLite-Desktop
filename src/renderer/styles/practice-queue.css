@@ -1,0 +1,10 @@
+.practice-queue {padding:16px; margin-bottom:12px}
+.practice-queue h2 {display:flex; align-items:center; gap:8px}
+.practice-queue ul {list-style:none; padding:0; margin:0; max-height:20rem; overflow:auto}
+.practice-queue li {display:flex; flex-wrap:wrap; align-items:center; gap:8px; border-top:1px solid var(--border, #304457); padding:10px 0}
+.practice-queue li>div {flex:1 1 14rem; display:grid; gap:3px; overflow-wrap:anywhere}
+.practice-queue small,.practice-save small {display:block; color:var(--text-muted, #abc0c9)}
+.practice-save-editor {display:grid; gap:6px; min-width:min(100%,15rem); max-width:30rem}
+.practice-save-editor input {max-width:100%; width:100%; min-width:0}
+.practice-save {min-width:0}
+

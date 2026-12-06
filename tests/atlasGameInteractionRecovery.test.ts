@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import ts from "typescript";
 
 const preloadSource = readFileSync(new URL("../src/game-preload/gamePreload.ts", import.meta.url), "utf8");
-const mainSource = readFileSync(new URL("../src/main/main.ts", import.meta.url), "utf8");
+const mainSource = readFileSync(new URL("../src/main/main.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const rendererSource = readFileSync(new URL("../src/renderer/App.tsx", import.meta.url), "utf8");
 
 function sourceBetween(source: string, startMarker: string, endMarker: string): string {

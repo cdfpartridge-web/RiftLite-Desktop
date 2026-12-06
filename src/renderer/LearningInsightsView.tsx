@@ -691,7 +691,7 @@ function EnhancedDecisionReview({ report, onOpenReplay }: {
           {evidence ? <button type="button" className="secondary compact" onClick={() => onOpenReplay(evidence.replayId, evidence.videoTimeMs, evidence.eventId)}><Play size={13} /> {typeof evidence.videoTimeMs === "number" ? formatReplayTime(evidence.videoTimeMs) : "Replay"}</button> : null}
         </li>;
       })}
-    </ol> : <p className="enhanced-decision-review-empty">Add a live marker or answer the post-game question. Saved plans and goals remain context, but RiftLite will not invent a decision from them.</p>}
+    </ol> : <p className="enhanced-decision-review-empty">Bookmark a play during a game or answer the post-game question to see it here.</p>}
     <details className="enhanced-evidence-receipt">
       <summary><Database size={14} /> Evidence receipt <ChevronDown size={13} /></summary>
       <div className="enhanced-evidence-capabilities">{report.evidenceReceipt.capabilities.map((capability) => <span data-state={capability.state} title={capability.detail} key={capability.key}><i /><strong>{capability.label}</strong><small>{capability.state} · {capability.evidenceCount}</small></span>)}</div>

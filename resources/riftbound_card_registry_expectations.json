@@ -34,18 +34,18 @@
   ],
   "sets": {
     "OGN": {
-      "minUniquePrints": 367,
+      "minUniquePrints": 369,
       "minTypeCounts": {
         "Unit": 174,
         "Spell": 84,
         "Rune": 18,
         "Gear": 30,
-        "Legend": 37,
+        "Legend": 39,
         "Battlefield": 24
       },
       "minVariantCounts": {
-        "alternateArt": 45,
-        "overnumbered": 13,
+        "alternateArt": 47,
+        "overnumbered": 14,
         "signature": 13
       },
       "requiredPrintIds": [
@@ -63,20 +63,31 @@
         "OGN-202B",
         "OGN-214B",
         "OGN-246B",
+        "OGN-263A",
         "OGN-275",
         "OGN-298",
-        "OGN-303A"
+        "OGN-303A",
+        "OGN-303A*"
       ]
     },
     "OGS": {
-      "minUniquePrints": 24,
+      "minUniquePrints": 28,
       "minTypeCounts": {
-        "Legend": 4
+        "Legend": 8
       },
       "requiredPrintIds": [
         "OGS-001",
-        "OGS-024"
-      ]
+        "OGS-024",
+        "OGS-025",
+        "OGS-026",
+        "OGS-027",
+        "OGS-028"
+      ],
+      "minVariantCounts": {
+        "alternateArt": 0,
+        "overnumbered": 4,
+        "signature": 0
+      }
     },
     "SFD": {
       "minUniquePrints": 291,
@@ -130,18 +141,18 @@
       ]
     },
     "VEN": {
-      "minUniquePrints": 243,
+      "minUniquePrints": 244,
       "minTypeCounts": {
         "Unit": 142,
         "Spell": 41,
         "Gear": 15,
-        "Legend": 28,
+        "Legend": 29,
         "Battlefield": 10,
         "Rune": 6,
         "Card": 1
       },
       "minVariantCounts": {
-        "alternateArt": 21,
+        "alternateArt": 22,
         "overnumbered": 31,
         "signature": 9
       },
@@ -149,6 +160,7 @@
         "VEN-041A",
         "VEN-069B",
         "VEN-139",
+        "VEN-139A",
         "VEN-141",
         "VEN-143",
         "VEN-145",
@@ -192,19 +204,19 @@
       ]
     },
     "RAD": {
-      "minUniquePrints": 218,
+      "minUniquePrints": 224,
       "minTypeCounts": {
         "Unit": 110,
         "Gear": 25,
         "Spell": 37,
-        "Legend": 23,
+        "Legend": 29,
         "Battlefield": 11,
         "Rune": 12
       },
       "minVariantCounts": {
-        "alternateArt": 24,
-        "overnumbered": 21,
-        "signature": 5
+        "alternateArt": 26,
+        "overnumbered": 27,
+        "signature": 10
       },
       "requiredPrintIds": [
         "RAD-001",
@@ -395,11 +407,17 @@
         "RAD-171",
         "RAD-171*",
         "RAD-172",
+        "RAD-172*",
         "RAD-173",
+        "RAD-173*",
         "RAD-174",
         "RAD-174*",
+        "RAD-174A",
+        "RAD-174A*",
         "RAD-175",
+        "RAD-175*",
         "RAD-176",
+        "RAD-176*",
         "RAD-178",
         "RAD-179",
         "RAD-180",
@@ -459,6 +477,54 @@
       "requiredPrintIds": [
         "SGN-001",
         "SGN-002"
+      ]
+    },
+    "KDA": {
+      "minUniquePrints": 4,
+      "minTypeCounts": {
+        "Legend": 4
+      },
+      "minVariantCounts": {
+        "alternateArt": 0,
+        "overnumbered": 0,
+        "signature": 0
+      },
+      "requiredPrintIds": [
+        "KDA-001*",
+        "KDA-002*",
+        "KDA-003*",
+        "KDA-004*"
+      ]
+    },
+    "W26": {
+      "minUniquePrints": 1,
+      "minTypeCounts": {
+        "Legend": 1
+      },
+      "minVariantCounts": {
+        "alternateArt": 1,
+        "overnumbered": 0,
+        "signature": 0
+      },
+      "requiredPrintIds": [
+        "W26-001"
+      ]
+    },
+    "FND": {
+      "minUniquePrints": 4,
+      "minTypeCounts": {
+        "Legend": 4
+      },
+      "minVariantCounts": {
+        "alternateArt": 0,
+        "overnumbered": 0,
+        "signature": 0
+      },
+      "requiredPrintIds": [
+        "FND-249",
+        "FND-251",
+        "FND-259",
+        "FND-265"
       ]
     }
   }

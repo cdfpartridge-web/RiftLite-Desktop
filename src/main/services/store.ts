@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import initSqlJs, { type Database, type SqlJsStatic } from "sql.js";
 import { deckNotebookWithCurrentVersion, deckSnapshotHash, emptyDeckNotebook, normalizeDeckNotebook, enrichDeckNotebookForDeck } from "../../shared/deckNotebook.js";
 import { normalizeLegendName } from "../../shared/legendNames.js";
-import { deckContentFingerprint, deckImportSnapshot } from "../../shared/deckImport.js";
+import { deckContentFingerprint, deckImportSnapshot, deckSourceUrlKey } from "../../shared/deckImport.js";
 import type { DeckImportChoice, DeckImportResult } from "../../shared/types.js";
 import { atlasHistoryForMatch, normalizeAtlasMatchHistory, normalizeAtlasHistoryMarkers, type AtlasMatchHistory, type AtlasHistoryMarker } from "../../shared/atlasHistory.js";
 import { buildCombinedBo3Match, buildMatchCombinePreview, markOriginalAsCombined, restoreCombinedOriginal, type MatchCombinePreview, type MatchCombineSavePayload } from "../../shared/matchCombine.js";
@@ -984,14 +984,36 @@ export class RiftLiteStore {
     return this.enqueueAccountDataMutation("upsert-saved-deck", (db) => this.upsertSavedDeckInDatabase(db, deck));
   }
 
+  async finishDeckRefresh(original: SavedDeck, result:
+    | { status: "ok"; sourceUrl: string; legend: string; snapshot: Record<string, unknown> }
+    | { status: "failed"; error: string }
+  ): Promise<SavedDeck> {
+    return this.enqueueAccountDataMutation("refresh-saved-deck", db => {
+      const current = this.readSavedDeckFromDatabase(db, original.id);
+      if (!current) throw new Error("This deck was removed while refreshing.");
+      if (current.sourceKey !== original.sourceKey || current.sourceUrl !== original.sourceUrl || current.snapshotJson !== original.snapshotJson) {
+        throw new Error("This deck changed while refreshing. Refresh again to check the latest list.");
+      }
+      if (result.status === "failed") {
+        return this.upsertSavedDeckInDatabase(db, { ...current, lastRefreshStatus: "failed", lastRefreshError: result.error });
+      }
+      const snapshot = { ...result.snapshot, title: current.title, sourceKey: current.sourceKey, source_key: current.sourceKey };
+      return this.upsertSavedDeckInDatabase(db, {
+        ...current, sourceUrl: result.sourceUrl, legend: result.legend, snapshotJson: JSON.stringify(snapshot),
+        lastRefreshStatus: "ok", lastRefreshError: ""
+      });
+    });
+  }
+
   /** The duplicate check and the chosen write share one queue/transaction. */
   async importSavedDeck(deck: Omit<SavedDeck, "id" | "lastImportedAt">, choice?: DeckImportChoice): Promise<DeckImportResult> {
     return this.enqueueAccountDataMutation("import-saved-deck", (db): DeckImportResult => {
       const decks = this.readSavedDecksFromDatabase(db);
       const snapshot = deckImportSnapshot(deck.snapshotJson);
       const fingerprint = deckContentFingerprint(snapshot);
+      const sourceUrl = deck.sourceUrl.startsWith("http") ? deckSourceUrlKey(deck.sourceUrl) : "";
       const matches = decks.filter(existing => existing.sourceKey === deck.sourceKey ||
-        (deck.sourceUrl.startsWith("http") && existing.sourceUrl === deck.sourceUrl) ||
+        (sourceUrl && deckSourceUrlKey(existing.sourceUrl) === sourceUrl) ||
         deckContentFingerprint(deckImportSnapshot(existing.snapshotJson)) === fingerprint);
       const duplicate = (): DeckImportResult => ({ status: "duplicate", decks: matches.map(({ id, title }) => ({ id, title })), suggestedTitle: deck.title });
       if (!choice && matches.length) return duplicate();
@@ -1005,7 +1027,7 @@ export class RiftLiteStore {
       }
       if (choice?.mode === "separate") {
         const title = typeof choice.title === "string" ? choice.title.trim() : "";
-        if (!title || title.length > 120) throw new Error("Enter a deck name of 1–120 characters.");
+        if (!title || title.length > 120) throw new Error("Enter a deck name of 1â€“120 characters.");
         if (decks.some(existing => existing.title.trim().toLowerCase() === title.toLowerCase())) throw new Error("Choose a different name for your separate deck.");
         const sourceKey = `copy:${randomUUID()}`;
         Object.assign(snapshot, { title, sourceKey, source_key: sourceKey });
@@ -1497,16 +1519,22 @@ export class RiftLiteStore {
 
   async updateReplay(
     id: string,
-    update: (current: ReplayRecord) => ReplayRecord
+    update: (current: ReplayRecord) => ReplayRecord | Promise<ReplayRecord>,
+    options: { requireKeptMatch?: boolean } = {}
   ): Promise<ReplayRecord | null> {
     return this.enqueueAtomicDatabaseMutation("update-replay", async (db) => {
       const row = db.exec("SELECT data_json FROM replays WHERE id=?", [id])[0]?.values[0]?.[0];
       const stored = this.parseStoredReplayMetadata(row);
-      if (!stored) {
+      if (!stored || (options.requireKeptMatch && stored.deletedAt)) {
         return null;
       }
+      if (options.requireKeptMatch) {
+        const matchRow = db.exec("SELECT data_json FROM matches WHERE id=?", [stored.matchId])[0]?.values[0]?.[0];
+        const match = this.parseStoredMatch(matchRow);
+        if (!match || match.deletedAt || match.keepReplay === false) return null;
+      }
       const current = await this.hydrateStoredReplay(stored);
-      const candidate = applyEnhancedInsightsClearCutoffToReplay(db, update(current));
+      const candidate = applyEnhancedInsightsClearCutoffToReplay(db, await update(current));
       const payloadUnchanged = replayPayloadFieldsShareIdentity(current, candidate);
       const next = compactReplayForStorage(replayWithIntelligence({
         ...candidate,

@@ -1,0 +1,32 @@
+{
+  "Ezreal": {
+    "image": "coaches-ezreal-spotlight.webp",
+    "caption": "Ezreal",
+    "credit": "Riot Games",
+    "position": "65% 32%"
+  },
+  "Master Yi": {
+    "image": "coaches-master-yi-spotlight.webp",
+    "caption": "Master Yi",
+    "credit": "Riot Games",
+    "position": "95% 30%"
+  },
+  "Kai’Sa": {
+    "image": "coaches-kaisa-spotlight.webp",
+    "caption": "Kai’Sa, Survivor",
+    "credit": "League Splash Team / Riot Games",
+    "position": "50% 22%"
+  },
+  "Rengar": {
+    "image": "coaches-rengar-spotlight.webp",
+    "caption": "Rengar, Pouncing",
+    "credit": "League Splash Team / Riot Games",
+    "position": "68% 33%"
+  },
+  "Rumble": {
+    "image": "coaches-rumble-spotlight.webp",
+    "caption": "Rumble, Scrapper",
+    "credit": "League Splash Team / Riot Games",
+    "position": "49% 22%"
+  }
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deriveGameReplayAssets, type GameReplayAssetsInput } from "../src/shared/gameReplayAssets.js";
+import { deriveGameReplayAssets, replayMediaKind, type GameReplayAssetsInput } from "../src/shared/gameReplayAssets.js";
 import type { MatchDraft, RawCaptureReplayMetadata, ReplayRecord, ReplayVideoAsset } from "../src/shared/types.js";
 
 const match: MatchDraft = {
@@ -22,6 +22,18 @@ function assets(patch: Partial<GameReplayAssetsInput> = {}) {
 }
 
 describe("per-game replay assets", () => {
+  it("identifies interactive-only and record-only entries without a missing video warning", () => {
+    expect(replayMediaKind(replay(),{...match,webReplayId:"one"})).toBe("web");
+    expect(replayMediaKind(replay({rawCapture:{...raw,processingStatus:"ready",uploadUrl:"https://www.riftlite.com/replays/one"}}))).toBe("web");
+    expect(replayMediaKind(replay())).toBe("record");
+    expect(replayMediaKind(replay({payloadUnavailable:true}))).toBe("unavailable");
+    expect(replayMediaKind(replay({video:{...video,containerFinalized:false}}))).toBe("partial");
+  });
+
+  it("offers the original recording while the 1080p30 version waits for idle time", () => {
+    const [, local] = assets({ replay: replay({ video: { ...video, containerFinalized: false, normalizeNativeHigh: true } }) });
+    expect(local).toMatchObject({ status: "Ready to watch", action: "watch-video", tone: "ready" });
+  });
   it("keeps a video and readable log usable when the independent interactive upload fails", () => {
     const [web, local, log] = assets({ replay: replay({ video, rawCapture: { ...raw, uploadStatus: "failed", webReplayAutoUploadEligible: true } }), gameLogAvailable: true });
     expect(web).toMatchObject({ tone: "attention", action: "delivery" });

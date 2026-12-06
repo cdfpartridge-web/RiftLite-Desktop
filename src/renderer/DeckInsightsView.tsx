@@ -42,6 +42,7 @@ import { DEFAULT_DATE_FILTER, dateFilterLabel, isInDateFilter, type DateFilterVa
 import { deckSnapshotHash } from "../shared/deckNotebook";
 import { chanceAtLeastOne } from "../shared/deckTracker";
 import { legendImageUrl } from "../shared/legendImages";
+import { resolveDeckCardArtwork } from "./cardArtwork";
 import { normalizeLegendName } from "../shared/legendNames";
 import { localMatchesEligibleForStats } from "../shared/matchList";
 import { CURRENT_STAT_SEASON, STAT_SEASONS, isInStatSeason, statMatchTimestamp, statSeasonForTimestamp, type StatSeasonId } from "../shared/statSeasons";
@@ -342,7 +343,7 @@ export function DeckInsightsView({
   const selectedComposition = composition;
   const selectedPerformance = performance;
   const heroCards = deckHeroCards(composition);
-  const deckArt = composition.legendCard?.imageUrl || legendImageUrl(composition.legend);
+  const deckArt = (composition.legendCard && resolveDeckCardArtwork(composition.legendCard)) || legendImageUrl(composition.legend);
   const form = performance.recentForm;
   const matchupRows = matchupPerformance.performance.matchups;
   const callouts = buildDeckCallouts(composition, performance, report);

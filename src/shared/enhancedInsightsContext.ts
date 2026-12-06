@@ -423,7 +423,7 @@ export function buildEnhancedInsightsContext(input: EnhancedInsightContextInput)
         observation: linkedContexts.length
           ? `${linkedContexts.length} player-recorded decision ${linkedContexts.length === 1 ? "was" : "were"} linked to this active goal.`
           : "The player linked this match to the active goal; RiftLite has not inferred whether the marked moments support it.",
-        reviewQuestion: `Which marked decision is relevant to “${goal.text}”, and what repeatable condition did you learn?`,
+        reviewQuestion: `Which play did you bookmark for “${goal.text}”, and what would you look for next time?`,
         capabilityKeys: [],
         evidence: uniqueEvidence([
           goalEvidence(replay.id, goal),

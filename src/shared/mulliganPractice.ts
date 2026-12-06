@@ -1,4 +1,5 @@
 import { normalizeLegendName } from "./legendNames.js";
+import { riftboundCardCodeFromValue, riftboundCompatiblePrintCode } from "./cardIdentity.js";
 import type { MulliganLabRegistry, MulliganLabRegistryCard } from "./mulliganLab.js";
 
 export interface MulliganPracticeDeck {
@@ -152,7 +153,8 @@ function savedLegendChampion(snapshot: JsonRecord, registry: MulliganLabRegistry
   const legendEntry = record(snapshot.legendEntry ?? snapshot.legend_entry);
   const explicitCode = snapshot.legendCode ?? snapshot.legend_code ?? (legendEntry ? entryCode(legendEntry) : undefined);
   if (explicitCode) {
-    const legend = registry.byCode.get(code(explicitCode));
+    const literal = code(explicitCode);
+    const legend = registry.byCode.get(literal) ?? registry.byCode.get(riftboundCompatiblePrintCode(literal));
     return legend?.type.toLowerCase() === "legend" ? legend.champion ?? "" : "";
   }
   const savedName = snapshot.legend ?? snapshot.legendName ?? snapshot.legend_name ?? snapshot.legendKey ?? snapshot.legend_key ?? legendEntry?.name;
@@ -172,7 +174,7 @@ function record(value: unknown): JsonRecord | null {
 function code(value: unknown): string {
   if (typeof value !== "string") return "";
   const normalized = value.trim().toUpperCase();
-  return /^[A-Z]{2,5}-(?:(?:SP|R|T)\d{1,4}|\d{1,4})[A-Z]?(?:\*)?$/.test(normalized) ? normalized : "";
+  return riftboundCardCodeFromValue(normalized) === normalized ? normalized : "";
 }
 
 function entryCode(entry: JsonRecord | null): string {

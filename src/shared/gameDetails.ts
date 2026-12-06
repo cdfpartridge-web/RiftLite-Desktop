@@ -8,6 +8,7 @@ export type GameDetailsTarget = {
   /** Required for cloud selections, so a later account change cannot reuse them. */
   accountUid?: string;
   tab?: GameDetailsTab;
+  openAsset?: "web" | "log";
   timeMs?: number;
   evidenceId?: string;
 };

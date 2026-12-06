@@ -1,5 +1,8 @@
 import { RIFTLITE_LOCAL_REPLAY_TEST_URL } from "../../shared/embeddedContentSecurity.js";
+import { isCardArtMirror } from "../../shared/cardImageSources.js";
+import { piltoverDeckId, piltoverDeckUrl } from "../../shared/piltoverDeckUrl.js";
 import { LOCAL_ACCOUNT_PROVIDERS_URL } from "./discordSignInAvailability.js";
+import { LOCAL_COACHES_URL } from "./coachDirectory.js";
 import { riftLiteSmokeNetworkRequestAllowed, type RiftLiteSmokePaths } from "./smokeIsolation.js";
 
 /** Local preview opt-in must never silently fall back to the user's profile. */
@@ -29,7 +32,8 @@ export function localReplayTestRequestAllowed(rawUrl: string, resourceType = "",
     const url = new URL(rawUrl);
     if (url.username || url.password) return false;
     if (rawUrl.startsWith(RIFTLITE_LOCAL_REPLAY_TEST_URL) && url.origin === "http://127.0.0.1:4227") return true;
-    return resourceType === "image" && method === "GET" && CARD_IMAGE_PATHS.some(([origin, prefix]) =>
+    if (resourceType !== "image" || method !== "GET") return false;
+    return isCardArtMirror(url) || CARD_IMAGE_PATHS.some(([origin, prefix]) =>
       url.origin === origin && url.pathname.startsWith(prefix));
   } catch { return false; }
 }
@@ -41,12 +45,22 @@ export function localTestDesktopRequestAllowed(rawUrl: string, resourceType: str
 }
 
 /** Smoke Electron filters do not cover main-process fetch/anonymous sign-in. */
-export function localReplayTestFetch(fetchImplementation: typeof fetch): typeof fetch {
+export function localReplayTestFetch(fetchImplementation: typeof fetch, allowPublicDeckImports = false): typeof fetch {
   return (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const method = init?.method ?? (input instanceof Request ? input.method : "GET");
-    const localAvailability = url === LOCAL_ACCOUNT_PROVIDERS_URL && method.toUpperCase() === "GET";
-    if (!localAvailability && !localReplayTestRequestAllowed(url)) return Promise.reject(new Error("External network requests are disabled in this isolated local replay test."));
+    if (allowPublicDeckImports && method.toUpperCase() === "GET") {
+      const deckId = piltoverDeckId(url);
+      if (deckId && url === piltoverDeckUrl(deckId)) {
+        return fetchImplementation(url, {
+          headers: { Accept: "text/html,application/xhtml+xml" },
+          redirect: "error", credentials: "omit",
+          signal: init?.signal ?? (input instanceof Request ? input.signal : undefined)
+        });
+      }
+    }
+    const localRead = method.toUpperCase() === "GET" && (url === LOCAL_ACCOUNT_PROVIDERS_URL || url === LOCAL_COACHES_URL);
+    if (!localRead && !localReplayTestRequestAllowed(url)) return Promise.reject(new Error("External network requests are disabled in this isolated local replay test."));
     return fetchImplementation(input, { ...init, redirect: "error" });
   };
 }

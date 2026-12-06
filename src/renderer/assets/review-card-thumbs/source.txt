@@ -1,0 +1,2 @@
+Riftbound card artwork from Riot's public card assets. The 26 November 2026 sheets contain thumbnail crops from registered printings in resources/riftbound_card_registry.json.
+index.json lists card names in tile order within each eight-column sheet. Card artwork belongs to Riot Games and the credited artists.

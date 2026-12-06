@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import cardRegistryData from "../resources/riftbound_card_registry.json";
 import { CardArtworkImage } from "../src/renderer/CardArtworkImage";
-import { resolveBundledCardImage, resolveCardArtwork, resolveDeckCardArtwork } from "../src/renderer/cardArtwork";
+import { resolveBundledCardImage, resolveBundledDeckArtwork, resolveCardArtwork, resolveDeckCardArtwork } from "../src/renderer/cardArtwork";
 import { mainDeckTrackerCards, observationCountsForDeck } from "../src/shared/deckTracker";
 import type { DeckTrackerObservation, SavedDeck } from "../src/shared/types";
 
@@ -90,6 +90,22 @@ describe("card artwork presentation", () => {
     expect(resolveDeckCardArtwork({ cardId: "UNL-089", imageUrl: alternate })).toBe(alternate);
     const custom = "https://cards.test/selected-alternate.png";
     expect(resolveDeckCardArtwork({ cardId: "UNL-089", imageUrl: custom })).toBe(custom);
+  });
+
+  it("shows the registered legend printing for an imported deck, including signed Atlas image filenames", () => {
+    const signed = resolveBundledCardImage("OGN-301*");
+    expect(resolveBundledDeckArtwork({ cardId: "OGN-251", imageUrl: signed })).toBe(signed);
+    expect(resolveBundledDeckArtwork({ cardId: "unknown", imageUrl: signed })).toBe(signed);
+    expect(resolveBundledDeckArtwork({ cardId: "OGN-301", imageUrl: "https://assets.riftatlas-workers.com/riftbound/cards/original/OGN-301S.webp" })).toBe(signed);
+    expect(resolveBundledDeckArtwork({ cardId: "OGN-301S", imageUrl: resolveBundledCardImage("OGN-301") })).toBe(signed);
+  });
+
+  it("keeps different legend titles and unregistered images out of Home and deck-share artwork", () => {
+    const signedMaster = resolveBundledCardImage("UNL-231*");
+    const bladesman = resolveBundledCardImage("OGS-019");
+    expect(resolveBundledDeckArtwork({ cardId: "OGS-019", imageUrl: signedMaster })).toBe(bladesman);
+    expect(resolveBundledDeckArtwork({ cardId: "OGS-019", imageUrl: "https://cards.test/unknown.png" })).toBe(bladesman);
+    expect(resolveBundledDeckArtwork({ imageUrl: "https://cards.test/unknown.png" })).toBe("");
   });
 
   it("preserves registered alternate-image aliases with capture sizing parameters", () => {

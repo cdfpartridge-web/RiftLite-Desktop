@@ -1,17 +1,22 @@
 import type { CaptureEvent, MatchDraft, ReplayRecord } from "./types.js";
 import { isAtlasGameLogText } from "./atlasLogRows.js";
+import type { AtlasGameBreakdown } from "./atlasGameBreakdown.js";
 
 export interface AtlasGameLogEntry {
   id: string;
   text: string;
   time: string;
   actor?: string;
+  at?: number;
+  turn?: number;
+  nativeId?: string;
 }
 
 export interface AtlasGameLogGame {
   id: string;
   gameNumber: number;
   entries: AtlasGameLogEntry[];
+  breakdown?: AtlasGameBreakdown;
 }
 
 export interface AtlasGameLog {
@@ -141,7 +146,7 @@ function rawGameLog(payload: unknown, replay?: ReplayRecord): AtlasGameLog | nul
         const actor = current!.players.get(actorId) || string(item?.authorName) || string(item?.author);
         const at = timestamp(item?.at);
         const id = string(item?.id) || `anonymous:${seq}:${position}`;
-        return [{ id: `${current!.id}:${id}`, text: text.slice(0, MAX_TEXT), time: timeLabel(at), at: at ?? number(message.ts), ...(actor ? { actor } : {}) }];
+        return [{ id: `${current!.id}:${id}`, nativeId:id, turn:positiveInteger(item?.turnNumber), text: text.slice(0, MAX_TEXT), time: timeLabel(at), at: at ?? number(message.ts), ...(actor ? { actor } : {}) }];
       });
     };
     if (Array.isArray(replacement)) {
@@ -232,7 +237,7 @@ function capturedGameLog(replay?: ReplayRecord, match?: MatchDraft): AtlasGameLo
     const key = `${gameNumber}:${event.id}`;
     if (seenKeys.has(key)) continue;
     seenKeys.add(key);
-    add(gameNumber, { id: key, text: text.slice(0, MAX_TEXT), time: event.labelTime || "", at: timestamp(event.capturedAt) });
+    add(gameNumber, { id: key, nativeId:event.id, turn:event.turnNumber, text: text.slice(0, MAX_TEXT), time: event.labelTime || "", at: timestamp(event.capturedAt) });
     const sig = signature(gameNumber, text, event.labelTime || "");
     seenCounts.set(sig, (seenCounts.get(sig) ?? 0) + 1);
   }
@@ -275,7 +280,7 @@ function capturedGameLog(replay?: ReplayRecord, match?: MatchDraft): AtlasGameLo
 function publicChronologicalEntries(entries: StoredEntry[]): AtlasGameLogEntry[] {
   return entries.filter((entry) => isAtlasGameLogText(entry.text))
     .sort((a, b) => (a.at !== undefined && b.at !== undefined ? a.at - b.at : 0) || (a.order ?? 0) - (b.order ?? 0))
-    .map(({ at: _at, order: _order, ...entry }) => entry);
+    .map(({ order: _order, ...entry }) => entry);
 }
 
 function capturedRowTimestamp(observedAt: unknown, capturedAt: string, time: string): number | undefined {

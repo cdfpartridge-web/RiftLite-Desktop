@@ -2,9 +2,11 @@ import cardRegistryData from "../../resources/riftbound_card_registry.json";
 import {
   riftboundCardCodeAliases,
   riftboundCardCodeFromValue,
+  riftboundCompatiblePrintCode,
   riftboundCanonicalArtCode
 } from "../shared/cardIdentity";
 import { deckTrackerImageUrlFromId } from "../shared/deckTracker";
+import { standardLegendPrintId } from "../shared/legendImages";
 
 const CARD_IMAGE_BY_CODE: ReadonlyMap<string, string> = new Map(
   cardRegistryData.cards.flatMap((card) => {
@@ -18,8 +20,47 @@ const CAPTURED_ART_ALIASES = new Map(cardRegistryData.cards.flatMap(card =>
     ? card.imageUrlAliases.map(url => [imageAliasKey(url), card.printId] as const) : []
 ));
 
+type RegistryCard = (typeof cardRegistryData.cards)[number];
+const legendPrints = new Map<string, RegistryCard>();
+const legendImages = new Map<string, { card: RegistryCard; url: string } | null>();
+for (const card of cardRegistryData.cards) {
+  if (card.type !== "Legend") continue;
+  legendPrints.set(card.printId, card);
+  for (const url of [card.imageUrl, ...("imageUrlAliases" in card ? card.imageUrlAliases ?? [] : [])]) {
+    const key = imageAliasKey(url);
+    const previous = legendImages.get(key);
+    legendImages.set(key, previous === undefined || previous?.card === card ? { card, url } : null);
+  }
+}
+
 function imageAliasKey(url: string): string {
   return url.split(/[?#]/)[0];
+}
+
+function legendPrint(code: string) {
+  return legendPrints.get(code) ?? legendPrints.get(riftboundCompatiblePrintCode(code));
+}
+
+/** Imports and captures can carry the standard legend ID alongside the selected print's image. */
+function registeredLegendImage(code: string, source: string): string {
+  if (!source) return "";
+  const declared = legendPrint(code);
+  if (code && !declared) return "";
+  const registered = legendImages.get(imageAliasKey(source));
+  if (registered === null) return "";
+  const pictured = registered?.card ?? legendPrint(riftboundCardCodeFromValue(source));
+  if (!pictured) return "";
+  if (declared && declared !== pictured) {
+    if (declared.name !== pictured.name) return declared.imageUrl;
+    if (declared.printId !== standardLegendPrintId(declared.name) && pictured.printId !== declared.printId + "*") return declared.imageUrl;
+  }
+  return registered?.url ?? pictured.imageUrl;
+}
+
+/** Home and deck-share art must come from the bundled catalogue. */
+export function resolveBundledDeckArtwork(card: { cardId?: string; imageUrl?: string }): string {
+  const code = riftboundCardCodeFromValue(card.cardId ?? "");
+  return registeredLegendImage(code, card.imageUrl ?? "") || resolveBundledCardImage(code) || resolveBundledCardImage(card.imageUrl ?? "");
 }
 
 /** Fallback aliases are queried in order, never registered over exact prints. */
@@ -47,15 +88,13 @@ export function resolveCardArtwork(
   const code = riftboundCardCodeFromValue(value) || riftboundCardCodeFromValue(sourceImageUrl);
   const aliasCode = CAPTURED_ART_ALIASES.get(imageAliasKey(sourceImageUrl));
   if (aliasCode && (!code || aliasCode === code)) return sourceImageUrl;
+  const selectedLegend = imageByCode === CARD_IMAGE_BY_CODE && registeredLegendImage(code, sourceImageUrl);
+  if (selectedLegend) return selectedLegend;
   return exactPrintImage(code, imageByCode) || sourceImageUrl || resolveBundledCardImage(code, imageByCode);
 }
 
 function exactPrintImage(code: string, imageByCode: ReadonlyMap<string, string>): string {
-  // Atlas spells signed prints with S. Only use that compatibility spelling
-  // when the signed print exists, and never override a literal exact S print.
-  return imageByCode.get(code)
-    || (code.endsWith("S") ? imageByCode.get(code.slice(0, -1) + "*") : "")
-    || "";
+  return imageByCode.get(code) || imageByCode.get(riftboundCompatiblePrintCode(code)) || "";
 }
 
 /** Presentation only: card keys, grouping, quantities and saved data stay intact. */
@@ -68,6 +107,8 @@ export function resolveDeckCardArtwork(card: {
   // Imports can deliberately pair a base ID with selected alternate artwork.
   // Repair only our recognisable generated base URL for a different print.
   const sourceImageUrl = card.imageUrl || "";
+  const legendArt = registeredLegendImage(code, sourceImageUrl);
+  if (legendArt) return legendArt;
   const generatedBaseImage = code !== riftboundCanonicalArtCode(code)
     && sourceImageUrl === deckTrackerImageUrlFromId(code);
   if (sourceImageUrl && !generatedBaseImage) return sourceImageUrl;

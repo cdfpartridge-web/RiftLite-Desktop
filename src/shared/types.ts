@@ -1,4 +1,5 @@
 import type { AccountReplayLibraryResult } from "./accountReplayLibrary.js";
+import type { CoachDirectory } from "./coachDirectory.js";
 import type { CrashDiagnosticsStatus } from "./crashDiagnostics.js";
 
 export interface RendererCrashFault {
@@ -64,6 +65,23 @@ export interface BattlefieldCandidate {
     width: number;
     height: number;
   };
+}
+
+/** Identifies a completed Atlas game without transferring its replay during play. */
+export interface AtlasBreakdownReady {
+  id: string;
+  sessionStartedAt: string;
+  gameNumber: number;
+  myChampion: string;
+  opponentChampion: string;
+  /** Present once the whole match has a durable history row. */
+  matchId?: string;
+}
+
+export interface AtlasBreakdownPreview {
+  match: MatchDraft;
+  replay: ReplayRecord;
+  payload?: unknown;
 }
 
 export interface CaptureHealth {
@@ -181,6 +199,8 @@ export interface InsightNotebookSnapshot {
 export interface MatchDraft {
   /** Pending local review ownership. Cleared atomically on confirmation. */
   importedPlayNotes?: import("./reviewPlayNotes.js").ImportedPlayNotes;
+  /** A player explicitly finished a timed or conceded best-of-three on Scorepad. */
+  scorepadFinishedEarly?: true;
   id: string;
   platform: GamePlatform;
   source?: MatchSource;
@@ -1198,6 +1218,10 @@ export type ReplayVideoMimeType = "video/webm" | "video/mp4";
 export type ReplayFramePreset = "light" | "standard" | "detailed";
 
 export interface ReplayVideoAsset {
+  /** Playable native High VOD awaiting idle fixed-size conversion. */
+  normalizeNativeHigh?: boolean;
+  /** Input clips in concatenation order. Older and single-clip recordings omit this. */
+  segments?: Array<{ startedAt: string; endedAt: string; durationMs: number }>;
   path: string;
   url: string;
   filename: string;
@@ -1238,6 +1262,7 @@ export interface ReplayVideoStartOptions {
 }
 
 export interface ReplayVideoFinalizeOptions {
+  normalizeNativeHigh?: boolean;
   platform: GamePlatform;
   startedAt: string;
   endedAt: string;
@@ -2506,6 +2531,7 @@ export interface AtlasConnectionDiagnostics {
 }
 
 export interface RiftLiteApi {
+  readonly localScorepadPreview?: boolean;
   getSettings(): Promise<UserSettings>;
   saveSettings(settings: Partial<UserSettings>): Promise<UserSettings>;
   clearEnhancedInsightsData(): Promise<{ matchesUpdated: number; replaysUpdated: number }>;
@@ -2545,7 +2571,8 @@ export interface RiftLiteApi {
   importDeckPackage(): Promise<DeckPackageImportResult | null>;
   exportDeckPackageText(deckId: string, notebook?: DeckNotebook): Promise<string>;
   importDeckPackageText(text: string): Promise<DeckPackageImportResult>;
-  exportDeckPrepPdf(deckId: string, notebook?: DeckNotebook): Promise<string>;
+  getDeckChecklist(deckId: string): Promise<import("./deckChecklist.js").ChecklistRow[]>;
+  exportDeckPrepPdf(deckId: string, notebook?: DeckNotebook, checklistPrints?: Record<string, string>): Promise<string>;
   writeClipboardText(text: string): Promise<boolean>;
   getActiveDeckPrep(opponentLegend?: string): Promise<ActiveDeckPrep>;
   getDeckTrackerState(): Promise<DeckTrackerState>;
@@ -2607,7 +2634,7 @@ export interface RiftLiteApi {
   appendReplayVideoChunk(sessionId: string, chunk: ArrayBuffer): Promise<void>;
   finishReplayVideoCapture(sessionId: string, options: ReplayVideoFinalizeOptions): Promise<ReplayVideoAsset>;
   mergeReplayVideos(segments: ReplayVideoAsset[], options: ReplayVideoMergeOptions): Promise<ReplayVideoAsset>;
-  attachReplayVideo(matchId: string, video: ReplayVideoAsset): Promise<ReplayRecord | null>;
+  attachReplayVideo(matchId: string, video: ReplayVideoAsset, flags?: ReplayFlag[]): Promise<ReplayRecord | null>;
   discardReplayVideo(video: ReplayVideoAsset): Promise<void>;
   deleteReplayVideoByMatch(matchId: string): Promise<void>;
   saveReplayVideoKeyframe(options: ReplayVideoKeyframeOptions): Promise<ReplayScreenshotFrame>;
@@ -2724,6 +2751,7 @@ export interface RiftLiteApi {
   chooseReplayDirectory(): Promise<UserSettings>;
   openReplayDirectory(): Promise<void>;
   openExternalResource(url: string): Promise<void>;
+  getCoachDirectory(): Promise<CoachDirectory>;
   setWindowFullscreen(enabled: boolean): Promise<boolean>;
   getWindowFullscreen(): Promise<boolean>;
   onWindowFullscreenChanged(callback: (fullscreen: boolean) => void): () => void;
@@ -2731,6 +2759,8 @@ export interface RiftLiteApi {
   trackLiveTakeover(payload: LiveTakeoverTelemetryPayload): Promise<void>;
   onCaptureEvent(callback: (event: CaptureEvent) => void): () => void;
   onCaptureHealth(callback: (health: CaptureHealth) => void): () => void;
+  onAtlasBreakdownReady(callback: (ready: AtlasBreakdownReady) => void): () => void;
+  getAtlasBreakdownPreview(id: string): Promise<AtlasBreakdownPreview | null>;
   onGameWebviewFailure(callback: (failure: GameWebviewFailure) => void): () => void;
   onMatchDraft(callback: (draft: MatchDraft) => void): () => void;
   onMatchUpdated(callback: (match: MatchDraft) => void): () => void;

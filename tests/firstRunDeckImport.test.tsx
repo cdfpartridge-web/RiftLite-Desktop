@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { FirstRunDeckImport } from "../src/renderer/FirstRunDeckImport";
+import { deckImportErrorMessage } from "../src/shared/deckImport";
 
 function render() {
   return renderToStaticMarkup(<FirstRunDeckImport onImport={vi.fn()} onImported={vi.fn()} />);
@@ -31,9 +32,15 @@ describe("inline first-run deck import", () => {
     expect(html).toContain('id="first-run-deck-link"');
     expect(html).toContain('type="text"');
     expect(html).toContain('inputMode="url"');
+    expect(html).toContain('placeholder="https://piltoverarchive.com/decks/..."');
     expect(html).not.toContain("required=");
     expect(html).not.toContain("pattern=");
     expect(html).not.toContain("type=\"url\"");
+  });
+
+  it("shows the reason Electron gives for a failed import", () => {
+    expect(deckImportErrorMessage(new Error("Error invoking remote method 'decks:import': Error: That deck is private."))).toBe("That deck is private.");
+    expect(deckImportErrorMessage(new Error("Check your deck list."))).toBe("Check your deck list.");
   });
 
   it("starts with import disabled until there is a source", () => {

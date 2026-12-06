@@ -158,7 +158,7 @@ export function validAtlasHistoryCards(cards: unknown): cards is AtlasHistoryCar
       !Number.isInteger(r.quantity) ||
       Number(r.quantity) < 1 ||
       Number(r.quantity) > 20 ||
-      (r.code !== undefined && !/^[A-Z]{3}-\d{3}[A-Za-z0-9-]*$/.test(String(r.code)))
+      (r.code !== undefined && !/^[A-Z][A-Z0-9]{2}-\d{3}[A-Za-z0-9-]*\*?$/.test(String(r.code)))
     )
       return false;
     const key = `${r.section}|${String(r.name).trim().toLowerCase()}`;

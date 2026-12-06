@@ -1,4 +1,4 @@
-import type { CaptureEvent, GamePlatform, MatchDraft, MatchGame, ReplayStructuredEvent, RiftboundSimEvent, UserSettings } from "../../shared/types.js";
+import type { AtlasBreakdownPreview, CaptureEvent, GamePlatform, MatchDraft, MatchGame, ReplayStructuredEvent, RiftboundSimEvent, UserSettings } from "../../shared/types.js";
 import { riftboundCardCodeFromValue } from "../../shared/cardIdentity.js";
 import {
   isGeneratedBattlefieldCandidate,
@@ -17,6 +17,7 @@ import { privateHubSyncEnabled, publicCommunitySyncEnabled, teamSyncEnabled } fr
 import { readTcgaLocalPlayerName, readTcgaProfileName } from "../../shared/tcgaIdentity.js";
 import { parseReplayCardActionText } from "../../shared/replayCardText.js";
 import { atlasHistoryTimestamp, type AtlasHistoryMarker } from "../../shared/atlasHistory.js";
+import { readAtlasCompletedGames, type AtlasAuthoritativeGameResult } from "../../shared/atlasAuthoritativeMatch.js";
 
 export interface ResolvedSnapshot {
   myChampion?: string;
@@ -38,6 +39,7 @@ interface GameDraftState {
   opponentBattlefieldImage: string;
   wentFirst: "1st" | "2nd" | "undecided" | "";
   atlasStartedAt?: string;
+  atlasRoomCode?: string;
   atlasLastObservedAt?: string;
   atlasResultEvent?: AtlasResultEventIdentity;
 }
@@ -69,6 +71,8 @@ interface ReplayCardState {
 
 interface SessionState {
   atlasHistoryMarkers: AtlasHistoryMarker[];
+  atlasSeriesId?: string;
+  atlasReportedGames: Map<number, AtlasAuthoritativeGameResult>;
   id: string;
   platform: GamePlatform;
   startedAt: string;
@@ -128,6 +132,9 @@ export class MatchSessionTracker {
       this.sessions.set(event.platform, session);
     }
     session.updatedAt = event.capturedAt;
+    if (event.platform === "atlas" && active && event.payload.format === "Bo3") {
+      session.atlasSeriesId ||= readString(event.payload.atlasSeriesId);
+    }
     const historyStartedAt = atlasHistoryTimestamp(event.payload.atlasHistoryStartedAt);
     const historyGameNumber = Number(event.payload.atlasHistoryGameNumber);
     if (event.platform === "atlas" && historyStartedAt && [1,2,3].includes(historyGameNumber) && !session.atlasHistoryMarkers.some(m => m.startedAt === historyStartedAt)) {
@@ -141,8 +148,32 @@ export class MatchSessionTracker {
       preserveOpponentName: shouldPreserveAtlasSnapshotOpponentIdentity(session, event)
     });
     updateCurrentGame(session, event);
+    if (event.platform === "atlas" && event.payload.atlasCompletedGames) this.observeAtlasGameResults(event);
     updateReplayStream(session, event);
     return session;
+  }
+
+  /** Match the wire receipt to a live series before it can complete a review. */
+  observeAtlasGameResults(event: CaptureEvent): boolean {
+    const session = this.sessions.get("atlas");
+    const { atlasSeriesId, roomCode, atlasHistoryGameNumber, atlasCompletedGames } = event.payload;
+    if (!session || event.platform !== "atlas" || event.payload.format !== "Bo3" ||
+      typeof atlasSeriesId !== "string" || !atlasSeriesId || atlasSeriesId.length > 160 ||
+      typeof roomCode !== "string" || ![1, 2, 3].includes(Number(atlasHistoryGameNumber))) return false;
+    if (session.atlasSeriesId ? session.atlasSeriesId !== atlasSeriesId :
+      session.sticky.roomCode !== roomCode && !session.atlasHistoryMarkers.some(item => item.roomCode === roomCode)) return false;
+    const reports = readAtlasCompletedGames(atlasCompletedGames);
+    if (!reports?.length) return false;
+    const gameNumber = Number(atlasHistoryGameNumber);
+    for (const report of reports) {
+      if (report.gameNumber > gameNumber || (report.gameNumber === gameNumber && report.roomCode !== roomCode) ||
+        session.atlasHistoryMarkers.some(marker => marker.gameNumber === report.gameNumber && marker.roomCode && marker.roomCode !== report.roomCode) ||
+        (session.atlasReportedGames.has(report.gameNumber) && session.atlasReportedGames.get(report.gameNumber)?.roomCode !== report.roomCode)) return false;
+    }
+    session.atlasSeriesId = atlasSeriesId;
+    for (const report of reports) session.atlasReportedGames.set(report.gameNumber, report);
+    return reports.some(report => report.gameNumber === gameNumber) &&
+      atlasDecidingGame(session)?.gameNumber === gameNumber;
   }
 
   shouldHoldForBo3(platform: GamePlatform, endEvent: CaptureEvent): boolean {
@@ -251,6 +282,38 @@ export class MatchSessionTracker {
     return [...(this.sessions.get(platform)?.replayEvents ?? [])];
   }
 
+  /** Read the held game without invoking buildDraft, which updates live series state. */
+  previewHeldAtlasGame(gameNumber: number, username: string): AtlasBreakdownPreview | null {
+    const session = this.sessions.get("atlas");
+    const completed = session ? withAtlasReportedGames(session, session.completedGames) : [];
+    const game = completed.find(item => item.gameNumber === gameNumber);
+    if (!session || !game || game.result === "Incomplete") return null;
+    const myName = readMyName(session.sticky, username);
+    const opponentName = readOpponentName(session.sticky, myName, username);
+    const id = `atlas-preview:${session.id}:${gameNumber}`;
+    const match: MatchDraft = {
+      id, platform: "atlas", source: "capture", format: "Bo3", status: "incomplete", result: "Incomplete",
+      capturedAt: session.startedAt, updatedAt: session.updatedAt, myName, opponentName,
+      myChampion: normalizeLegendName(readLegendText(session.sticky.myChampion) || legendFromImageUrl(session.sticky.myChampionImage)),
+      opponentChampion: normalizeLegendName(readLegendText(session.sticky.opponentChampion) || legendFromImageUrl(session.sticky.opponentChampionImage)),
+      score: scoreFromGames(completed), myBattlefield: game.myBattlefield ?? "", opponentBattlefield: game.oppBattlefield ?? "",
+      deckName: "", deckSourceId: "", flags: "", notes: "", games: [{ ...game }], rawEvidence: [],
+      sync: {community: "disabled", hubs: {}, teams: {}}
+    };
+    // The tracker's event budget is shared across the series. Never include a
+    // sibling game's log or attach a previously captured screenshot to a preview.
+    const structuredEvents = session.replayEvents.filter(entry => entry.gameNumber === gameNumber
+      && entry.visibility !== "hidden" && entry.visibility !== "private-opponent")
+      .map(({screenshot: _screenshot, ...entry}) => entry);
+    return {
+      match,
+      replay: {
+        id, matchId: id, platform: "atlas", capturedAt: session.startedAt,
+        title: `Game ${gameNumber}`, players: {me: myName, opponent: opponentName}, events: [], structuredEvents
+      }
+    };
+  }
+
   previewGames(platform: GamePlatform): MatchGame[] {
     const session = this.sessions.get(platform);
     return session ? previewGames(session) : [];
@@ -315,11 +378,13 @@ export class MatchSessionTracker {
     const capturedGames = session.platform === "atlas"
       ? collapseAtlasDuplicateBridgeGames(atlasRepaired.games, atlasRepaired.confirmedGameNumbers)
       : keptGames;
-    const rawGames = capturedGames.length ? capturedGames : [finalGame];
+    const rawGames = withAtlasReportedGames(session, capturedGames.length ? capturedGames : [finalGame]);
     const format = inferFormat(session.sticky, rawGames);
     const games = format === "Bo3" ? applyBo3BattlefieldConfidenceGuard(rawGames) : rawGames;
     const primaryGame = games[0];
-    const result = resultFromText(session.sticky.endText) ?? unfinishedBo3Result(format, games) ?? resultFromGames(games);
+    const decidingGame = atlasDecidingGame(session);
+    const result = decidingGame ? (decidingGame.result === "win" ? "Win" : "Loss")
+      : resultFromText(session.sticky.endText) ?? unfinishedBo3Result(format, games) ?? resultFromGames(games);
     const now = new Date().toISOString();
     const status = result === "Incomplete" ? "incomplete" : "pending-review";
     const myName = readMyName(session.sticky, settings.username);
@@ -391,6 +456,7 @@ function createSession(event: CaptureEvent, enhancedInsightsEnabledAtStart: bool
   mergeSticky(sticky, event.payload);
   return {
     atlasHistoryMarkers: [],
+    atlasReportedGames: new Map(),
     id: event.id,
     platform: event.platform,
     startedAt: event.capturedAt,
@@ -444,6 +510,9 @@ function retainedCaptureEvidence(event: CaptureEvent, enhancedInsightsEnabledAtS
 function shouldStartFreshSession(session: SessionState, event: CaptureEvent): boolean {
   if (!readBoolean(event.payload.active)) {
     return false;
+  }
+  if (event.platform === "atlas" && session.atlasSeriesId && readString(event.payload.atlasSeriesId)) {
+    return session.atlasSeriesId !== event.payload.atlasSeriesId;
   }
   if (isAtlasContinuationAfterHeldGame(session, event)) {
     return false;
@@ -808,14 +877,23 @@ function updateCurrentGame(session: SessionState, event: CaptureEvent): void {
     completeCurrentGame(session, false, event);
   }
   const score = readScore(payload);
-  if (shouldStartNextGame(session, score, payload)) {
+  const room = readString(payload.roomCode);
+  // An Atlas BO3 can change rooms after an early concession. The previous
+  // board may never reach the score threshold used for ordinary DOM resets.
+  const newAtlasRoom = session.platform === "atlas" && event.kind === "match-start" &&
+    readString(payload.reason) === "atlas-room-changed" && sessionLooksMultiGame(session, payload) &&
+    Boolean(room && session.currentGame.atlasRoomCode && room !== session.currentGame.atlasRoomCode);
+  if ((newAtlasRoom && gameStateHasNonZeroScore(session.currentGame)) || shouldStartNextGame(session, score, payload)) {
     completeCurrentGame(session, false, event);
   }
   if (session.platform === "atlas") {
     session.currentGame.atlasStartedAt ||= event.capturedAt;
     session.currentGame.atlasLastObservedAt = event.capturedAt;
+    if (room && (event.kind === "match-start" || event.kind === "match-snapshot") && readBoolean(payload.active)) {
+      session.currentGame.atlasRoomCode ||= room;
+    }
   }
-  const exactScore = shouldUseExactAtlasResultScore(session, payload);
+  const exactScore = shouldUseExactAtlasScore(session, payload);
   if (typeof score.me === "number") {
     session.currentGame.myPoints = exactScore ? score.me : Math.max(session.currentGame.myPoints ?? score.me, score.me);
   }
@@ -1840,7 +1918,7 @@ function completeCurrentGame(session: SessionState, hasTerminalResult = false, s
   if (isWorthKeeping(finished)) {
     appendCompletedGame(session, finished, atlasGameIdentity(session, currentGame, sourceEvent));
   }
-  session.currentGame = createGameState(session.completedGames.length + 1);
+  session.currentGame = createGameState(Math.max(0, ...session.completedGames.map(game => game.gameNumber)) + 1);
   session.replayLastScore = "";
   session.replayLastBattlefields = "";
   session.replayLastTurnText = "";
@@ -1860,6 +1938,13 @@ function finishCurrentGameForSession(
   const atlasResultEvent = session.currentGame.atlasResultEvent ?? (sourceEvent ? atlasResultEventIdentity(sourceEvent) : undefined);
   const atlasGameNumber = session.platform === "atlas" ? atlasResultEvent?.gameNumber ?? 0 : 0;
   const withAtlasNumber = atlasGameNumber ? { ...finished, gameNumber: atlasGameNumber } : finished;
+  const uncertainAtlasExit = sourceEvent && (readBoolean(sourceEvent.payload.forceReview) ||
+    readString(sourceEvent.payload.reason) === "atlas-room-changed");
+  if (session.platform === "atlas" && uncertainAtlasExit && sessionLooksMultiGame(session, sourceEvent.payload) &&
+    !hasTerminalResult && !atlasResultEvent && !session.currentGame.result &&
+    Math.max(finished.myPoints ?? 0, finished.oppPoints ?? 0) < 8) {
+    return { ...withAtlasNumber, result: "Incomplete" };
+  }
   return normalizeAmbiguousInactiveGame(withAtlasNumber, hasTerminalResult);
 }
 
@@ -1878,9 +1963,7 @@ function appendCompletedGame(session: SessionState, game: MatchGame, identity?: 
     return;
   }
 
-  const slotIndex = atlasIdentity.explicitGameNumber >= 1 && atlasIdentity.explicitGameNumber <= session.completedGames.length
-    ? atlasIdentity.explicitGameNumber - 1
-    : -1;
+  const slotIndex = session.completedGames.findIndex(completed => completed.gameNumber === atlasIdentity.explicitGameNumber);
   if (slotIndex >= 0 && session.completedGames[slotIndex]) {
     session.completedGames[slotIndex] = mergeAtlasGameDetails(normalized, session.completedGames[slotIndex]);
     session.atlasCompletedGameIdentities[slotIndex] = preferAtlasGameIdentity(atlasIdentity, session.atlasCompletedGameIdentities[slotIndex]);
@@ -2216,29 +2299,20 @@ function applyAtlasConfirmedGameEvidence(
     const previous = confirmed.get(gameNumber);
     confirmed.set(gameNumber, previous ? mergeAtlasGameDetails(game, previous) : game);
   }
-  if (!confirmed.size) {
-    return { games, confirmedGameNumbers: new Set<number>() };
-  }
   const confirmedGameNumbers = new Set(confirmed.keys());
-  const highestConfirmedGameNumber = Math.max(...confirmedGameNumbers);
-  const lastExistingGame = games[games.length - 1];
-  const highestConfirmedGame = confirmed.get(highestConfirmedGameNumber);
-  const hasTrailingUnconfirmedGame =
-    Boolean(lastExistingGame && highestConfirmedGame && games.length <= highestConfirmedGameNumber && !sameAtlasGameSlot(lastExistingGame, highestConfirmedGame));
-  const maxSlots = Math.max(games.length, highestConfirmedGameNumber + (hasTrailingUnconfirmedGame ? 1 : 0));
-  const repaired: MatchGame[] = [];
-  for (let gameNumber = 1; gameNumber <= maxSlots; gameNumber += 1) {
-    const existing = games[gameNumber - 1];
-    const confirmedGame = confirmed.get(gameNumber);
-    if (confirmedGame) {
-      repaired.push(mergeAtlasGameDetails(confirmedGame, existing));
-    } else if (existing) {
-      repaired.push({ ...existing, gameNumber });
-    } else if (hasTrailingUnconfirmedGame && gameNumber === highestConfirmedGameNumber + 1 && lastExistingGame) {
-      repaired.push({ ...lastExistingGame, gameNumber });
-    }
+  const byNumber = new Map<number, MatchGame>();
+  for (const game of games) {
+    byNumber.set(game.gameNumber, mergeAtlasGameDetails(game, byNumber.get(game.gameNumber)));
   }
-  return { games: repaired.filter(isWorthKeeping), confirmedGameNumbers };
+  for (const [number, game] of confirmed) {
+    byNumber.set(number, mergeAtlasGameDetails(game, byNumber.get(number)));
+  }
+  // The scorepad indexes slots from Game 1. Leave an unobserved earlier
+  // slot blank when a numbered confirmation arrives partway through a match.
+  const last = Math.max(0, ...byNumber.keys());
+  const repaired = Array.from({ length: last }, (_, index): MatchGame =>
+    byNumber.get(index + 1) ?? { gameNumber: index + 1, result: "Incomplete" });
+  return { games: repaired, confirmedGameNumbers };
 }
 
 function atlasConfirmedPayloadToGame(payload: Record<string, unknown>, gameNumber: number): MatchGame {
@@ -2618,7 +2692,36 @@ function isLikelyTcgaLegendNoise(value: string): boolean {
 
 function previewGames(session: SessionState): MatchGame[] {
   const finalGame = finishCurrentGame(session.currentGame);
-  return isWorthKeeping(finalGame) ? [...session.completedGames, finalGame] : [...session.completedGames];
+  const games = isWorthKeeping(finalGame) ? [...session.completedGames, finalGame] : [...session.completedGames];
+  return withAtlasReportedGames(session, games);
+}
+
+function atlasDecidingGame(session: SessionState): AtlasAuthoritativeGameResult | undefined {
+  let wins = 0;
+  let losses = 0;
+  for (let number = 1; number <= 3; number++) {
+    const report = session.atlasReportedGames.get(number);
+    if (!report) return undefined;
+    if (report.result === "win") wins++;
+    else losses++;
+    if (wins === 2 || losses === 2) return report;
+  }
+  return undefined;
+}
+
+function withAtlasReportedGames(session: SessionState, games: MatchGame[]): MatchGame[] {
+  if (!session.atlasReportedGames.size) return games;
+  const byNumber = new Map(games.map(game => [game.gameNumber, game]));
+  for (const report of session.atlasReportedGames.values()) {
+    byNumber.set(report.gameNumber, {
+      ...byNumber.get(report.gameNumber), gameNumber: report.gameNumber,
+      result: report.result === "win" ? "Win" : "Loss",
+      ...(report.myPoints !== undefined ? { myPoints: report.myPoints } : {}),
+      ...(report.opponentPoints !== undefined ? { oppPoints: report.opponentPoints } : {})
+    });
+  }
+  const lastNumber = atlasDecidingGame(session)?.gameNumber ?? 3;
+  return [...byNumber.values()].filter(game => game.gameNumber <= lastNumber).sort((a, b) => a.gameNumber - b.gameNumber);
 }
 
 function shouldReleaseUnfinishedBo3(session: SessionState, endEvent: CaptureEvent, games: MatchGame[]): boolean {
@@ -2664,7 +2767,10 @@ function isBo3Complete(games: MatchGame[]): boolean {
 }
 
 function unfinishedBo3Result(format: MatchDraft["format"], games: MatchGame[]): MatchDraft["result"] | null {
-  return format === "Bo3" && games.length > 0 && !isBo3Complete(games) ? "Incomplete" : null;
+  if (format !== "Bo3" || !games.length) return null;
+  const unresolved = games.some(game => game.result === "Incomplete") &&
+    games.filter(game => game.result === "Win").length < 2 && games.filter(game => game.result === "Loss").length < 2;
+  return unresolved || !isBo3Complete(games) ? "Incomplete" : null;
 }
 
 function shouldHoldAtlasGameResult(session: SessionState, payload: Record<string, unknown>, games: MatchGame[]): boolean {
@@ -2870,12 +2976,18 @@ function shouldSkipDuplicateAtlasFinalGame(session: SessionState, endEvent: Capt
   return Boolean(session.atlasHeldResult && sameAtlasResultEvent(session.atlasHeldResult, resultEvent));
 }
 
-function shouldUseExactAtlasResultScore(session: SessionState, payload: Record<string, unknown>): boolean {
+function shouldUseExactAtlasScore(session: SessionState, payload: Record<string, unknown>): boolean {
   if (session.platform !== "atlas") {
     return false;
   }
   const kind = readString(payload.atlasResultKind);
-  return kind === "game-result" || kind === "match-terminal" || isAtlasBo3QueuePayload(payload);
+  if (kind === "game-result" || kind === "match-terminal" || isAtlasBo3QueuePayload(payload)) return true;
+  // An Atlas player can correct a score downwards. Accept the server's pair
+  // while the same board is active, before a result or concession is reported.
+  const score = payload.score as { source?: unknown } | undefined;
+  const room = session.currentGame.atlasRoomCode;
+  return Boolean(room && payload.active === true && payload.roomCode === room &&
+    payload.atlasGameInstanceId === room && score?.source === "atlas-authoritative-packet");
 }
 
 function shouldClearAtlasHeldResultSignature(payload: Record<string, unknown>): boolean {

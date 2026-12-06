@@ -7,8 +7,8 @@ const outputPath = resolve(projectRoot, "src/shared/generatedLegendPrints.ts");
 
 /** Keep preload's synchronous legend lookup independent of the full card registry. */
 export function generatedLegendPrintsSource(registry) {
-  const prints = registry.cards
-    .filter(card => card.type?.toLowerCase() === "legend")
+  const legends = registry.cards.filter(card => card.type?.toLowerCase() === "legend");
+  const prints = legends
     .map(card => [
       card.printId,
       card.name,
@@ -16,6 +16,21 @@ export function generatedLegendPrintsSource(registry) {
       [...new Set([card.imageHash, ...(card.imageHashAliases || [])].filter(Boolean))],
     ])
     .sort((left, right) => left[0].localeCompare(right[0], "en", { numeric: true }));
+  const atlasAliases = new Map();
+  for (const card of legends) {
+    for (const source of card.sourceIds ?? []) {
+      if (!source.startsWith("riftatlas:")) continue;
+      const atlasId = source.slice("riftatlas:".length).toUpperCase();
+      const previous = atlasAliases.get(atlasId);
+      atlasAliases.set(atlasId, previous === undefined || previous === card.printId ? card.printId : null);
+    }
+  }
+  // The S spelling also occurs after an art letter, e.g. 303AS for 303A*.
+  for (const { printId } of legends) {
+    if (!/[A-Z]\*$/.test(printId)) continue;
+    const alias = printId.slice(0, -1) + "S";
+    if (!atlasAliases.has(alias)) atlasAliases.set(alias, printId);
+  }
   return [
     "// Generated from resources/riftbound_card_registry.json.",
     "// Refresh with: node scripts/generate-legend-prints.mjs",
@@ -24,6 +39,13 @@ export function generatedLegendPrintsSource(registry) {
     "]> = [",
     ...prints.map(print => `  ${JSON.stringify(print)},`),
     "];",
+    "",
+    "// Provider-specific collector codes for which the catalogue has one verified printing.",
+    "export const ATLAS_LEGEND_PRINT_ALIASES: Readonly<Record<string, string>> = {",
+    ...[...atlasAliases].filter(([alias, id]) => id && alias !== id).sort(([a], [b]) => a.localeCompare(b, "en")).map(
+      ([alias, id]) => `  ${JSON.stringify(alias)}: ${JSON.stringify(id)},`
+    ),
+    "};",
     "",
   ].join("\n");
 }

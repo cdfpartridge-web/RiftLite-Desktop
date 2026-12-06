@@ -10,6 +10,7 @@ import {
   type AtlasPlayerSeat
 } from "../shared/atlasBattlefieldOwnership.js";
 import {
+  atlasBoardLegendFields,
   atlasInactiveEndGraceMs,
   isAtlasActiveRoomBoundary,
   isAtlasGameRouteUrl,
@@ -36,7 +37,7 @@ import {
   isAtlasShellRecoveryRoute,
   shouldReportAtlasEmptyShell
 } from "../shared/atlasShellHealth.js";
-import { riftboundCardCodeFromValue } from "../shared/cardIdentity.js";
+import { riftboundCardCodeFromValue, stripRiftboundCardCodes } from "../shared/cardIdentity.js";
 import { gamePlatformForTrustedUrl } from "../shared/embeddedContentSecurity.js";
 import {
   GAME_WEBVIEW_EDITABLE_FOCUS_IPC_CHANNEL,
@@ -63,6 +64,7 @@ import {
   validatedAtlasAuthoritativeMatchSignal,
   type AtlasAuthoritativeMatchSignal
 } from "../shared/atlasAuthoritativeMatch.js";
+import { atlasGameResultCaptureEvent } from "../shared/atlasGameResultCapture.js";
 import {
   ATLAS_INVALID_AUTH_SESSION_ERROR_CODE,
   isAtlasInvalidAuthSessionMessage
@@ -330,6 +332,7 @@ let atlasBattlefieldSeatRoomCode = "";
 let atlasBattlefieldSeatSocketId = "";
 const atlasAuthoritativeMatchTracker = new AtlasAuthoritativeMatchTracker();
 let atlasAuthoritativeMatchState: AtlasAuthoritativeMatchSignal | null = null;
+let lastAtlasResultEventId = "";
 const atlasLogRowObservationTracker = new AtlasLogRowObservationTracker();
 const atlasLogRowElementIdentity = new WeakMap<Element, string>();
 let atlasLogRowNextElementIdentity = 1;
@@ -1137,9 +1140,7 @@ function readTcgaLegendCard(owner: "me" | "opponent"): { text: string; image: st
 }
 
 function tcgaLegendCardText(card: { text: string; code: string }): string {
-  const values = [card.text, card.code]
-    .join(" ")
-    .replace(/\b[A-Z]{2,5}-(?:(?:SP|R|T)\d{1,4}|\d{1,4}[A-Z]?)(?:\*|-STAR)?(?:\/\d+)?(?=$|[^A-Z0-9])/gi, " ")
+  const values = stripRiftboundCardCodes([card.text, card.code].join(" "))
     .replace(/\b(legend|unit|champion|spell|gear|battlefield|rune)\b/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -1273,7 +1274,9 @@ function readAtlasSnapshot(): Record<string, unknown> {
         me: authoritativeMatch.score.me || domScore.me,
         opp: authoritativeMatch.score.opp || domScore.opp,
         raw: domScore.raw,
-        source: "atlas-authoritative-packet"
+        source: authoritativeMatch.score.me !== "" && authoritativeMatch.score.opp !== ""
+          ? "atlas-authoritative-packet"
+          : "atlas-partial-authoritative-packet"
       }
     : domScore;
   const hasScoreEvidence = Number.parseInt(score.me, 10) > 0 || Number.parseInt(score.opp, 10) > 0;
@@ -1357,6 +1360,8 @@ function readAtlasSnapshot(): Record<string, unknown> {
     atlasGameInstanceId: authoritativeMatch?.gameInstanceId ?? "",
     atlasHistoryStartedAt: authoritativeMatch?.gameHistoryStartedAt,
     atlasHistoryGameNumber: authoritativeMatch?.gameNumber,
+    atlasSeriesId: authoritativeMatch?.seriesId,
+    atlasCompletedGames: authoritativeMatch?.completedGames,
     atlasIdentitySource: authoritativeMatch?.opponentName ? "atlas-authoritative-packet" : "",
     atlasFormatSource: authoritativeMatch?.format ? "atlas-authoritative-packet" : "",
     atlasSideboarding: sideboarding,
@@ -1369,12 +1374,16 @@ function readAtlasSnapshot(): Record<string, unknown> {
     myName: authoritativeMatch?.myName || atlasPlayers.me,
     opponentName: authoritativeMatch?.opponentName || atlasPlayers.opponent,
     atlasPlayerCandidates: atlasPlayers.candidates,
-    myChampion: atlasLegendCardText(myLegendCard),
-    opponentChampion: atlasLegendCardText(opponentLegendCard),
-    myChampionCode: riftboundCardCodeFromValue(myLegendCard.code),
-    opponentChampionCode: riftboundCardCodeFromValue(opponentLegendCard.code),
-    myChampionImage: myLegendCard.image,
-    opponentChampionImage: opponentLegendCard.image,
+    ...atlasBoardLegendFields(active, "my", {
+      name: atlasLegendCardText(myLegendCard),
+      code: riftboundCardCodeFromValue(myLegendCard.code),
+      image: myLegendCard.image
+    }),
+    ...atlasBoardLegendFields(active, "opponent", {
+      name: atlasLegendCardText(opponentLegendCard),
+      code: riftboundCardCodeFromValue(opponentLegendCard.code),
+      image: opponentLegendCard.image
+    }),
     myBattlefield: "",
     opponentBattlefield: "",
     myBattlefieldCode: riftboundCardCodeFromValue(myBattlefieldCard.code),
@@ -1937,8 +1946,7 @@ function atlasCardByZone(cards: Array<Record<string, string>>, owner: "self" | "
 }
 
 function atlasLegendCardText(card: { text: string; code: string }): string {
-  const text = usefulAtlasCardText(card.text)
-    .replace(/\b[A-Z]{2,5}-(?:(?:SP|R|T)\d{1,4}|\d{1,4}[A-Z]?)(?:\*|-STAR)?(?:\/\d+)?(?=$|[^A-Z0-9])/gi, " ")
+  const text = stripRiftboundCardCodes(usefulAtlasCardText(card.text))
     .replace(/\s+/g, " ")
     .trim();
   if (!text || text.length < 3 || isAtlasGenericName(text) || isAtlasLegendTextNoise(text)) {
@@ -2884,7 +2892,7 @@ function publishSnapshot(reason: string): void {
       window.clearTimeout(endTimer);
       endTimer = undefined;
     }
-    if (atlasRoomBoundary) {
+    if (platform === "atlas") {
       lastActiveSnapshot = {};
     }
     previousActive = true;
@@ -3265,6 +3273,13 @@ function applyAtlasAuthoritativeMatchState(
     return;
   }
   atlasAuthoritativeMatchState = state;
+  if (state.completedGames?.length) {
+    const resultEvent = atlasGameResultCaptureEvent(state, now());
+    if (resultEvent && resultEvent.id !== lastAtlasResultEventId) {
+      lastAtlasResultEventId = resultEvent.id;
+      ipcRenderer.send("capture:event", resultEvent);
+    }
+  }
   lastSnapshotSignature = "";
   sendDebug("atlas-authoritative-match-resolved", {
     source,

@@ -25,7 +25,7 @@ describe("desktop navigation model", () => {
     }
   });
 
-  it("places Learn Riftbound at the end of the primary navigation after the three disclosures", () => {
+  it("keeps Learn Riftbound and Coaches together below the three disclosures", () => {
     expect(PRIMARY_NAVIGATION.map((entry) => [entry.kind, entry.id, entry.label])).toEqual([
       ["route", "home", "Home"],
       ["route", "play", "Play"],
@@ -33,7 +33,8 @@ describe("desktop navigation model", () => {
       ["disclosure", "review", "Review"],
       ["disclosure", "prepare", "Prepare"],
       ["disclosure", "community", "Community"],
-      ["route", "new-player", "Learn Riftbound"]
+      ["route", "new-player", "Learn Riftbound"],
+      ["route", "coaches", "Coaches"]
     ]);
   });
 
@@ -121,7 +122,7 @@ describe("desktop navigation model", () => {
   );
 
   it("does not assign primary routes or utilities to a disclosure", () => {
-    for (const view of ["home", "new-player", "play", "insights", "stream", "recording-sharing", "account", "settings"] as const) {
+    for (const view of ["home", "new-player", "coaches", "play", "insights", "stream", "recording-sharing", "account", "settings"] as const) {
       expect(owningNavigationDisclosure({ view })).toBeNull();
     }
   });

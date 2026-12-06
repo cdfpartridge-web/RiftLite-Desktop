@@ -40,6 +40,9 @@ describe("packaged Riftbound registry", () => {
     await expect(cardResolver.resolveLegend("SGN-001")).resolves.toBe("Lillia");
     await expect(cardResolver.resolveLegend("SGN-002")).resolves.toBe("Ivern");
     expect(cards.find(c => c.printId === "OGN-303A")).toMatchObject({
+      name: "Ahri, Nine-Tailed Fox", artist: "Allen Song", variants: { alternateArt: true, signature: false }
+    });
+    expect(cards.find(c => c.printId === "OGN-303A*")).toMatchObject({
       name: "Ahri, Nine-Tailed Fox", artist: "Allen Song", variants: { alternateArt: true, signature: true }
     });
   });

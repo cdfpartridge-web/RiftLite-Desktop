@@ -3,6 +3,7 @@ import {
   enhancedInsightDecisionsForDraft,
   normalizePendingEnhancedInsightMarkers,
   removePersistedEnhancedInsightMarkers,
+  updatePendingEnhancedInsightMarkerNote,
   type PendingEnhancedInsightMarker
 } from "../src/shared/enhancedInsightPendingMarkers";
 import type { MatchDraft } from "../src/shared/types";
@@ -30,6 +31,35 @@ function draft(capturedAt = "2026-09-01T18:00:00.000Z"): Pick<MatchDraft, "platf
 }
 
 describe("pending Enhanced Insight markers", () => {
+  it("keeps a quick note on the original bookmarked play when reopening match review", () => {
+    const session = { platform: "atlas" as const, sessionStartedAt: "2026-09-01T18:00:00.000Z" };
+    const first = marker(session.sessionStartedAt);
+    first.decision.replayFlagId = "first-flag";
+    const second = marker(session.sessionStartedAt);
+    second.decision = { ...second.decision, id: "decision-2", replayFlagId: "second-flag", timeMs: 240_000 };
+    const pending = [first, second];
+    const partial = updatePendingEnhancedInsightMarkerNote(pending, session, "second-flag", "Leave 2");
+    const edited = updatePendingEnhancedInsightMarkerNote(partial, session, "second-flag", "Leave 2 energy for Discipline");
+    const reopened = normalizePendingEnhancedInsightMarkers(JSON.parse(JSON.stringify(edited)), {
+      nowMs: Date.parse("2026-09-01T18:10:00.000Z")
+    });
+    const decisions = enhancedInsightDecisionsForDraft(reopened, draft());
+
+    expect(decisions).toHaveLength(2);
+    expect(decisions[0]?.note).toBeUndefined();
+    expect(decisions[1]).toMatchObject({
+      id: "decision-2", replayFlagId: "second-flag", timeMs: 240_000,
+      capturedAt: second.decision.capturedAt, note: "Leave 2 energy for Discipline"
+    });
+    expect(updatePendingEnhancedInsightMarkerNote(edited, { ...session, platform: "tcga" }, "second-flag", "Another game")).toBe(edited);
+    expect(updatePendingEnhancedInsightMarkerNote(edited, { ...session, sessionStartedAt: "2026-09-01T19:00:00.000Z" }, "second-flag", "A later match")).toBe(edited);
+
+    const cleared = updatePendingEnhancedInsightMarkerNote(edited, session, "second-flag", "");
+    const afterClear = enhancedInsightDecisionsForDraft(cleared, draft());
+    expect(afterClear.map(({ id }) => id)).toEqual(["decision-1", "decision-2"]);
+    expect(afterClear[1]?.note || "").toBe("");
+  });
+
   it("keeps a matched marker retryable until its context is durably persisted", () => {
     const pending = [marker()];
     const firstAttempt = enhancedInsightDecisionsForDraft(pending, draft());

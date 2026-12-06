@@ -78,10 +78,107 @@
 }
 .review-shell-dialog:not([open]) { display: none; }
 .review-shell-dialog::backdrop { background: rgb(5 7 10 / 72%); }
+.review-capture-layout {
+  width: min(980px, 100%);
+  min-width: 0;
+}
+.review-capture-layout[data-with-breakdown] {
+  display: grid;
+  grid-template-columns: minmax(0, 980px) clamp(216px, 20vw, 272px);
+  grid-template-areas: "form breakdown";
+  align-items: start;
+  gap: 14px;
+  width: min(1266px, 100%);
+}
+.review-capture-layout[data-with-breakdown] > .review-modal {
+  grid-area: form;
+  min-width: 0;
+}
+.review-breakdown-button {
+  grid-area: breakdown;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 12px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #4c8c8b;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #1b474a, #102831 70%);
+  box-shadow: 0 12px 28px #02091180;
+  color: #f0fcfb;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.review-breakdown-button:hover:not(:disabled) { border-color: #90ddd0; background: linear-gradient(135deg, #225655, #16343c 70%); }
+.review-breakdown-button:focus-visible { outline: 3px solid #b2ede1; outline-offset: 3px; }
+.review-breakdown-button:disabled { opacity: .58; cursor: default; }
+.review-breakdown-art {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  grid-column: 1 / -1;
+  overflow: hidden;
+  height: 82px;
+  border-bottom: 1px solid #3c686a;
+  background: #103138;
+  color: #a3e2d8;
+}
+.review-breakdown-art .review-legend-portrait {
+  position: static;
+  z-index: auto;
+  flex: 1 1 0%;
+  max-width: 100%;
+  aspect-ratio: 224/142;
+  margin: 0;
+  background-repeat: no-repeat;
+  mask-image: none;
+}
+.review-breakdown-art::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(0deg, #102d3780, transparent 60%);
+  content: "";
+}
+.review-breakdown-art:has(.review-legend-portrait) > svg { display: none; }
+.review-breakdown-copy { display: grid; gap: 7px; min-width: 0; padding: 16px 0 18px 17px; }
+.review-breakdown-context { color: #9de0d7; font-size: 11px; font-weight: 650; overflow-wrap: anywhere; }
+.review-breakdown-copy strong { font-size: 19px; line-height: 1.18; letter-spacing: -.025em; }
+.review-breakdown-detail { color: #c4d8dc; font-size: 12px; line-height: 1.5; }
+.review-breakdown-arrow { margin-right: 15px; color: #a5e9df; }
+@media (max-width: 1050px), (max-height: 460px) {
+  .review-capture-layout[data-with-breakdown] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: "breakdown" "form";
+    gap: 8px;
+    width: min(980px, 100%);
+    max-height: calc(100dvh - 48px);
+  }
+  .review-capture-layout[data-with-breakdown] > .review-modal { max-height: 100%; }
+  .review-breakdown-button { grid-template-columns: auto minmax(0, 1fr) auto; border-radius: 10px; }
+  .review-breakdown-art { grid-column: auto; align-self: stretch; width: 88px; height: auto; border: 0; }
+  .review-breakdown-art .review-legend-portrait { min-width: 88px; flex: 0 0 88px; }
+  .review-breakdown-art .review-legend-portrait ~ .review-legend-portrait { display: none; }
+  .review-breakdown-copy { gap: 3px; padding: 8px 0; }
+  .review-breakdown-copy strong { font-size: 16px; }
+  .review-breakdown-detail { font-size: 11px; line-height: 1.35; }
+}
+@media (max-width: 530px), (max-height: 460px) {
+  .review-shell-dialog.modal-backdrop { padding: 10px; }
+  .review-capture-layout[data-with-breakdown] { max-height: calc(100dvh - 20px); }
+  .review-breakdown-art { width: 58px; }
+  .review-breakdown-detail { display: none; }
+}
 .review-modal.review-modal-modern { display: block; width: min(980px, 100%); border-radius: 18px; background: linear-gradient(150deg, #0d2032, #07111d 70%); }
 .review-modal.review-modal-modern > header { padding: 22px 24px; align-items: flex-start; }
 .review-modal-modern > header h2 { font-size: 24px; letter-spacing: -.03em; }
 .review-modal-modern > header p { margin-top: 8px; color: var(--review-muted); font-size: 12px; line-height: 1.6; }
+.action-feedback[data-breakdown-ready] { top: 18px; bottom: auto; }
 .review-modal-modern .capture-confidence { margin: 16px 24px 0; border-radius: 10px; padding: 12px 14px; }
 .review-modal-modern .capture-confidence > div { gap: 7px; }
 .review-modal-modern .capture-confidence strong { font-size: 12px; }

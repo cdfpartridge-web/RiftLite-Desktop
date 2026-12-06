@@ -9,6 +9,7 @@ export interface GameReplayAssetsProps extends GameReplayAssetsInput {
   onWatchWebReplay?: (url: string) => void;
   onUploadReplay?: () => void;
   onViewLog?: () => void;
+  onViewBreakdown?: () => void;
   onSetUp?: () => void;
   onReviewResult?: () => void;
   onOpenDelivery?: () => void;
@@ -41,6 +42,7 @@ export function GameReplayAssets(props: GameReplayAssetsProps) {
         <p>{asset.description}</p>
         <div className="game-replay-asset-actions">
           {asset.action && action ? <button type="button" className="secondary" disabled={props.busy} onClick={(event) => { event.stopPropagation(); action(); }}>{asset.actionLabel}</button> : null}
+          {asset.action === "view-log" && props.onViewBreakdown ? <button type="button" className="secondary" disabled={props.busy} onClick={(event) => { event.stopPropagation(); props.onViewBreakdown?.(); }}>Game breakdown</button> : null}
           {visibilityUrl ? <button type="button" className="secondary game-replay-visibility-action" disabled={props.busy}
             onClick={(event) => { event.stopPropagation(); props.onWatchWebReplay!(visibilityUrl); }}>
             <Shield size={14} aria-hidden="true" />Change visibility

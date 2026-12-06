@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const mainSource = readFileSync(new URL("../src/main/main.ts", import.meta.url), "utf8");
+const mainSource = readFileSync(new URL("../src/main/main.ts", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const gamePreloadSource = readFileSync(new URL("../src/game-preload/gamePreload.ts", import.meta.url), "utf8");
 
 describe("Atlas authoritative match bridge wiring", () => {
@@ -25,7 +25,7 @@ describe("Atlas authoritative match bridge wiring", () => {
     expect(bridgeInstall).toBeGreaterThanOrEqual(0);
     expect(networkInstall).toBeGreaterThan(bridgeInstall);
 
-    expect(gamePreloadSource).toContain("source: \"atlas-authoritative-packet\"");
+    expect(gamePreloadSource).toMatch(/authoritativeMatch\.score\.me !== "" && authoritativeMatch\.score\.opp !== ""\s*\? "atlas-authoritative-packet"\s*: "atlas-partial-authoritative-packet"/);
     expect(gamePreloadSource).toContain("format: authoritativeMatch?.format || readAtlasFormat(bodyText)");
     expect(gamePreloadSource).toContain("myName: authoritativeMatch?.myName || atlasPlayers.me");
     expect(gamePreloadSource).toContain("opponentName: authoritativeMatch?.opponentName || atlasPlayers.opponent");

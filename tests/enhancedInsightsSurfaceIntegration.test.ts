@@ -27,14 +27,14 @@ describe("Enhanced Insights product integration", () => {
   });
 
   it("supports a visible live marker without requiring an active video recorder", () => {
-    expect(app).toContain('<LiveDecisionMarker onMark={addReplayReviewFlagFromHotkey}');
+    expect(app).toContain('onMark={() => bookmarkLivePlay("button")}');
+    expect(app).toContain('bookmarkLivePlay("shortcut")');
+    expect(app).toContain("onNoteChange={updateLiveBookmarkNote}");
     expect(app).toContain("{enhancedInsightSessionActive ? (");
     expect(app).not.toContain("settings.enhancedInsightsEnabled && enhancedInsightSessionActive");
     expect(app).toContain("pendingEnhancedInsightMarkersRef");
-    expect(app).toContain("Decision marked at");
     expect(app).toContain("if (!runtime)");
     expect(app).toContain('source: "live-flag"');
-    expect(app).toContain("You can add context after the match.");
     expect(app).toContain("enhancedInsightMatchOpenRef");
     expect(app).toContain("advanceEnhancedInsightLiveSession");
     expect(app).toContain("readPendingEnhancedInsightMarkers");
@@ -42,7 +42,7 @@ describe("Enhanced Insights product integration", () => {
     expect(app).toContain("writePendingEnhancedInsightMarkers");
     expect(app).toContain("enhancedInsightsEnabledAtStart");
     expect(app).toContain("gameNumber: enhancedInsightCurrentGameNumberRef.current");
-    expect(app).toContain("replayFlagId: `enhanced-insight-${decisionId}`");
+    expect(app).toContain("replayFlagId: flagId");
   });
 
   it("collects post-game intent and feeds conservative review questions with evidence receipts", () => {

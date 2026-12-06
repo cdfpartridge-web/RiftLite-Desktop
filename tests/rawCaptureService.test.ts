@@ -579,7 +579,12 @@ describe("RawCaptureService", () => {
     const entry = await harness.add("stop-share", { discordShareStatus: "partial", discordSharedHubIds: ["prior-hub"], discordSharedAt: "2026-07-10T10:01:00.000Z", discordShareError: "One destination failed." });
     await harness.store.saveReplay({ ...entry.replay, id: "same-capture-alias" });
     const fetchMock = vi.spyOn(globalThis, "fetch");
-    await harness.service.stopWebReplayDiscordRetries("stop-share");
+    const publish = vi.fn();
+    const updateLocal = vi.fn();
+    const service = new RawCaptureService(harness.store, async () => "id-token", publish, updateLocal);
+    await service.stopWebReplayDiscordRetries("stop-share");
+    expect(publish).not.toHaveBeenCalled();
+    expect(updateLocal).toHaveBeenCalledTimes(2);
     for (const replay of await harness.store.getReplays()) {
       expect(replay.rawCapture).toMatchObject({ processingStatus: "ready", uploadStatus: "uploaded", uploadId: "rl2_stop-share", visibility: "unlisted",
         webReplayAutoUploadEligible: true, webReplayDiscordShareEligible: false, discordSharedHubIds: ["prior-hub"], discordSharedAt: "2026-07-10T10:01:00.000Z", discordShareStoppedAt: expect.any(String) });
@@ -624,8 +629,39 @@ describe("RawCaptureService", () => {
     const gate = new Promise<void>((resolve) => { release = resolve; });
     const running = (harness.service as any).withCaptureTask("stale-completing", () => gate);
     expect((await harness.service.getWebReplayUploadDiagnostics()).queue[0].operationInProgress).toBe(true);
-    release(); await running;
+    try {
+      await expect(harness.service.removeWebReplayUploadFromQueue("stale-completing")).rejects.toThrow("busy");
+      await expect(harness.service.stopWebReplayDiscordRetries("stale-completing")).rejects.toThrow("busy");
+    } finally {
+      release(); await running;
+    }
     expect((await harness.service.getWebReplayUploadDiagnostics()).queue[0].operationInProgress).toBe(false);
+  });
+
+  it("keeps older warnings and outstanding Discord deliveries available beyond the recent history preview", async () => {
+    const harness = await readyDiscordQueueHarness();
+    const { replay: base } = await harness.add("older-warning", {
+      partialWarnings: ["Missing opening frames"], discordShareStatus: undefined
+    });
+    const addRow = async (id: string, patch: Partial<RawCaptureReplayMetadata>) =>
+      harness.store.saveReplay({ ...base, id, rawCapture: {
+        ...base.rawCapture!, captureSessionId: id, partialWarnings: undefined, ...patch
+      } });
+    await addRow("older-discord", { discordShareStatus: "pending" });
+    for (let i = 0; i < 102; i++) {
+      await addRow(`clean-${i}`, { lastUploadAttemptAt: "2026-09-20T12:00:00Z" });
+    }
+    const { queue } = await harness.service.getWebReplayUploadDiagnostics();
+    expect(queue.filter((item) => item.captureSessionId.startsWith("clean-"))).toHaveLength(100);
+    expect(queue.map((item) => item.captureSessionId)).toEqual(expect.arrayContaining(["older-warning", "older-discord"]));
+  });
+
+  it("preserves a completed Discord delivery if it finished between selection and stop", async () => {
+    const harness = await readyDiscordQueueHarness();
+    const entry = await harness.add("already-shared", { discordShareStatus: "shared", discordSharedHubIds: ["hub-1"] });
+    await expect(harness.service.stopWebReplayDiscordRetries("already-shared")).rejects.toThrow("no longer has a Discord delivery");
+    expect(JSON.parse(await readFile(entry.indexPath, "utf8")).metadata).toEqual(entry.manifest.metadata);
+    expect((await harness.store.getReplays())[0]).toEqual(entry.replay);
   });
 
   it("rotates five old ready Discord retries so a newer interrupted completion proceeds on the next pass", async () => {
@@ -769,6 +805,30 @@ describe("RawCaptureService", () => {
     expect(manifest.metadata.uploadQueueRemoval).toEqual(saved?.rawCapture?.uploadQueueRemoval);
     await harness.service.removeWebReplayUploadFromQueue(harness.captureSessionId);
     expect((await harness.store.getReplays())[0].rawCapture?.uploadQueueRemoval).toEqual(saved?.rawCapture?.uploadQueueRemoval);
+  });
+
+  it("keeps a stopped upload local through forced retries, including an already-selected capture and legacy upload settings", async () => {
+    const harness = await failedMulliganUploadHarness();
+    const staleManifest = JSON.parse(await readFile(harness.indexPath, "utf8"));
+    const initialSettings = await harness.store.getSettings();
+    const configured = await harness.store.saveSettings({ rawCapture: {
+      ...initialSettings.rawCapture, uploadEnabled: true, apiKey: "test-key"
+    } });
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(() => {
+      throw new Error("Unexpected network request for a stopped capture");
+    });
+    await harness.service.removeWebReplayUploadFromQueue(harness.captureSessionId);
+    const stoppedManifest = await readFile(harness.indexPath, "utf8");
+    const source = await readFile(harness.rawPath);
+    await expect((harness.service as any).uploadPersistedCaptureToRiftLite(
+      staleManifest, "private", configured, { automatic: true, forceRetry: true }
+    )).rejects.toThrow("removed from automatic upload");
+    const restarted = new RawCaptureService(harness.store, async () => "id-token");
+    expect(await restarted.uploadPendingRawCaptures(5, true)).toBe(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await readFile(harness.indexPath, "utf8")).toBe(stoppedManifest);
+    expect(await readFile(harness.rawPath)).toEqual(source);
+    expect((await restarted.getWebReplayUploadDiagnostics()).queue).toEqual([]);
   });
 
   it("removes same-file replay aliases from the upload queue while preserving every local record", async () => {
@@ -1955,10 +2015,10 @@ describe("RawCaptureService", () => {
     expect(mergeRawCaptureReplayMetadata(current, operationBase, wrongCapture)).toBe(current);
   });
 
-  it("exposes only a verified Piltover link when the saved deck Legend matches the captured player", () => {
+  it.each(["decks/", "decks/view/"])("exposes only a verified Piltover %s link when the saved deck Legend matches the captured player", (path) => {
     const match = oneGameBo1Replay().matchSnapshot!;
     match.deckName = "Akali Tempo";
-    match.deckSourceUrl = "https://www.piltoverarchive.com/decks/view/11111111-1111-4111-8111-111111111111?ref=desktop";
+    match.deckSourceUrl = `https://www.piltoverarchive.com/${path}11111111-1111-4111-8111-111111111111?ref=desktop`;
     match.deckSnapshotJson = JSON.stringify({
       title: "Snapshot title",
       legend: "Akali, Rogue Assassin",
@@ -1968,9 +2028,10 @@ describe("RawCaptureService", () => {
     expect(rawCaptureDiscordActiveDeckFromMatch(match)).toEqual({
       title: "Akali Tempo",
       legend: "Akali",
-      sourceUrl: "https://piltoverarchive.com/decks/view/11111111-1111-4111-8111-111111111111"
+      sourceUrl: "https://piltoverarchive.com/decks/11111111-1111-4111-8111-111111111111"
     });
     expect(rawCaptureDiscordActiveDeckFromMatch({ ...match, myChampion: "Ahri" })).toBeUndefined();
+    expect(rawCaptureDiscordActiveDeckFromMatch({ ...match, deckSourceUrl: match.deckSourceUrl.replace("https:", "http:") })).toBeUndefined();
     expect(rawCaptureDiscordActiveDeckFromMatch({
       ...match,
       deckSourceUrl: "https://piltoverarchive.com.evil.example/decks/view/11111111-1111-4111-8111-111111111111"
@@ -2166,6 +2227,71 @@ describe("RawCaptureService", () => {
     expect(retained.messages.map((frame: { raw: string }) => JSON.parse(frame.raw))).toEqual(packets);
   });
 
+  it("finishes an authorised journal-recovery upload without queuing a Discord result review", async () => {
+    const directory = await tempReplayDirectory();
+    const store = fakeStore({
+      ...settings({ enabled: true, webReplayAutoUploadEnabled: true, webReplayAutoUploadAccountUid: "owner",
+        webReplayDiscordShareEnabled: true, webReplayDiscordShareAccountUid: "owner", webReplayDiscordShareHubIds: ["test-hub"] }, directory),
+      accountUid: "owner", firebaseRefreshToken: "refresh", activeHubs: [{ id: "test-hub", name: "Test", sync: true, role: "member" }]
+    });
+    const writer = new RawCaptureService(store);
+    await writer.appendFrame(atlasFrame(JSON.stringify({ type: "room_shell_sync", sessionDoc: { roomCode: "RECOVER", phase: "in_game", gameNumber: 1 } })));
+    const captureId = (await writer.getStatus()).captureSessionId!;
+    await (writer as unknown as { closeSessionJournalHandle(id: string): Promise<void> }).closeSessionJournalHandle(captureId);
+    const service = new RawCaptureService(store, async () => "test-token");
+    const playerPath = "/replays/rl2_recovered";
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected network call"))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ replay: { replayId: "rl2_recovered", status: "uploading", visibility: "unlisted" },
+        uploadRequired: true, upload: { endpoint: "/api/v2/replays/rl2_recovered/raw" }, completeEndpoint: "/api/v2/replays/rl2_recovered/complete", playerPath })))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ replay: { replayId: "rl2_recovered", status: "ready", visibility: "unlisted" }, playerPath })));
+    expect(await service.uploadPendingRawCaptures()).toBe(1);
+    expect((await service.getWebReplayUploadDiagnostics()).queue[0]).toMatchObject({ captureSessionId: captureId, recommendedAction: "open-replay" });
+    const folder = join(directory, "Raw Capture");
+    const filename = (await readdir(folder)).find(name => name.endsWith(".riftlite-index.json"))!;
+    const metadata = JSON.parse(await readFile(join(folder, filename), "utf8")).metadata;
+    expect(metadata).toMatchObject({ processingStatus: "ready", webReplayDiscordShareEligible: true });
+    expect(metadata.discordResultReviewRequired).toBeUndefined();
+    expect(metadata.discordShareStatus).toBeUndefined();
+    expect(await service.uploadPendingRawCaptures(5, true)).toBe(0);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("offers an online recovered game without asking for a missing match, then honours review after attachment", async () => {
+    const { store, indexPath, localPath, source } = await recoveredManifestHarness([{ type: "authoritative_snapshot" }], {
+      uploadId: "rl2_recovered", uploadUrl: "https://www.riftlite.com/replays/rl2_recovered", visibility: "unlisted",
+      uploadStatus: "uploaded", processingStatus: "ready", deliveryStage: "ready",
+      webReplayDiscordShareEligible: true, webReplayDiscordShareAccountUid: "owner", webReplayDiscordShareHubIds: ["test-hub"],
+      discordShareStatus: "pending", discordResultReviewRequired: true, discordShareError: "Review and save the match result before posting to Discord."
+    }, { recoveryDisposition: "replay" });
+    const configuration = await store.getSettings();
+    await store.saveSettings({
+      activeHubs: [{ id: "test-hub", name: "Test", sync: true, role: "member" }],
+      rawCapture: { ...configuration.rawCapture, webReplayDiscordShareEnabled: true, webReplayDiscordShareAccountUid: "owner",
+        webReplayDiscordShareHubIds: ["test-hub"] }
+    });
+    const service = new RawCaptureService(store, async () => "test-token");
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected network call"));
+    expect((await service.getWebReplayUploadDiagnostics()).queue[0]).toMatchObject({
+      recommendedAction: "open-replay", stage: "ready", discordShareStatus: undefined, discordShareError: undefined
+    });
+    expect(await service.uploadPendingRawCaptures(5, true)).toBe(0);
+    const match = oneGameBo1Replay().matchSnapshot!;
+    await store.saveMatch({ ...match, status: "pending-review" });
+    await service.finishCapture({ platform: "atlas", captureSessionId: "older-recovery", localMatchId: match.id, title: "Recovered match" });
+    expect((await service.getWebReplayUploadDiagnostics()).queue[0]).toMatchObject({
+      localMatchId: match.id, title: "Recovered match", recommendedAction: "review-result", discordShareStatus: "pending"
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    await store.saveMatch(match);
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, visibility: "unlisted", results: [{ hubId: "test-hub", status: "shared" }] })));
+    expect(await service.uploadPendingRawCaptures()).toBe(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0][0])).toContain("/rl2_recovered/share-discord");
+    expect(JSON.parse(await readFile(indexPath, "utf8")).metadata.discordShareStatus).toBe("shared");
+    expect(await readFile(localPath, "utf8")).toBe(source);
+  });
+
   it("quietly retains a previously queued non-game recovery before a forced retry", async () => {
     const harness = await recoveredManifestHarness();
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected upload"));
@@ -2333,6 +2459,54 @@ describe("RawCaptureService", () => {
     const files = await readdir(rawDirectory);
     expect(files).not.toContain(`${searchCaptureId}.riftlite-active.jsonl`);
     expect(files.some((name) => name.endsWith(".riftlite-index.json"))).toBe(false);
+  });
+
+  it("records and attaches the next Atlas game with the session slots full of old lobby connections", async () => {
+    const directory = await tempReplayDirectory();
+    const service = new RawCaptureService(fakeStore(settings({ enabled: true }, directory)));
+    const start = Date.parse(replay().capturedAt);
+    // An older unknown packet must survive. The other fifteen connections
+    // have exchanged only the handshakes seen in the affected profile.
+    for (let i = 0; i < 16; i++) {
+      const transport = { requestUrl: `wss://riftatlas.example/${i}`, socketId: `socket-${i}`, ts: start + i };
+      await service.appendFrame(atlasFrame(JSON.stringify({ type: i === 0 ? "new_atlas_packet" : "auth" }), transport));
+      await service.appendFrame(atlasFrame('{"type":"ready"}', transport));
+    }
+    const next = { requestUrl: "wss://riftatlas.example/new", socketId: "new", ts: start + 30 };
+    await service.appendFrame(atlasFrame('{"type":"room_shell_sync","sessionDoc":{"roomCode":"ABCDE","phase":"in_game"}}', next));
+    await service.appendFrame(atlasFrame('{"type":"first_play","roomCode":"ABCDE"}', next));
+    const saved = await service.finishForReplay(replay());
+    expect(saved.rawCapture?.messageCount).toBe(2);
+    const payload = JSON.parse(await readFile(saved.rawCapture!.localPath!, "utf8"));
+    expect(payload.messages.map((frame: { type: string }) => frame.type)).toEqual(["room_shell_sync", "first_play"]);
+    const rawDirectory = join(directory, "Raw Capture");
+    const files = await readdir(rawDirectory);
+    const journals = files.filter(name => name.endsWith(".riftlite-active.jsonl"));
+    expect(journals).toHaveLength(15);
+    const data = await Promise.all(journals.map(name => readFile(join(rawDirectory, name), "utf8")));
+    expect(data.some(journal => journal.includes("new_atlas_packet"))).toBe(true);
+    expect(files.filter(name => name.endsWith(".riftlite-index.json"))).toHaveLength(1);
+  });
+
+  it("keeps ongoing games separate when every recording slot holds gameplay", async () => {
+    const directory = await tempReplayDirectory();
+    const service = new RawCaptureService(fakeStore(settings({ enabled: true }, directory)));
+    const start = Date.parse(replay().capturedAt);
+    const send = (i: number, packet: object) => service.appendFrame(atlasFrame(JSON.stringify(packet), {
+      requestUrl: `wss://riftatlas.example/active-${i}`, socketId: `socket-${i}`, ts: start + 100
+    }));
+    for (let i = 0; i < 16; i++) {
+      await send(i, { type: "room_shell_sync", sessionDoc: { roomCode: `ACTIVE-${i}`, phase: "in_game" } });
+    }
+    await send(0, { type: "search" });
+    expect((await service.getStatus()).lastError).toContain("slots");
+    await send(0, { type: "unidentified_play" });
+    await send(0, { type: "known_play", roomCode: "ACTIVE-0" });
+    const saved = await service.finishForReplay(replay("full-library", "ACTIVE-0"));
+    expect(saved.rawCapture?.messageCount).toBe(2);
+    const data = await readFile(saved.rawCapture!.localPath!, "utf8");
+    expect(data).toContain("known_play");
+    expect(data).not.toContain("unidentified_play");
   });
 
   it("promotes an ended Atlas session before reclaiming its bounded capacity slot", async () => {
@@ -3739,7 +3913,7 @@ describe("RawCaptureService", () => {
       activeDeck: {
         title: "Akali Tempo",
         legend: "Akali",
-        sourceUrl: "https://piltoverarchive.com/decks/view/11111111-1111-4111-8111-111111111111"
+        sourceUrl: "https://piltoverarchive.com/decks/11111111-1111-4111-8111-111111111111"
       }
     });
     expect(saved.rawCapture).toMatchObject({
@@ -4333,6 +4507,57 @@ describe("RawCaptureService", () => {
     expect(prior.rawCapture?.messageCount).toBe(1);
   });
 
+  it.each(["active", "restarted", "legacy", "legacy restarted", "partial markers", "conflicting markers", "stale journal", "two played series"] as const)(
+    "matches the played Atlas rooms after a manual review from the return lobby (%s)", async mode => {
+      const directory = await tempReplayDirectory();
+      const store = fakeStore(settings({ enabled: true }, directory));
+      let service = new RawCaptureService(store);
+      const reviewed = twoGameBo3Replay("returned-to-lobby", "FRESH");
+      const startedAt = Date.parse(reviewed.capturedAt);
+      const rooms = ["FIRST", "SECOND"];
+      const markers = rooms.map((roomCode, index) => ({
+        roomCode, gameNumber: index + 1, startedAt: startedAt + index * 60_000
+      }));
+      for (const marker of markers) {
+        await service.appendFrame(atlasFrame(JSON.stringify({ type: "room_shell_sync", sessionDoc: {
+          ...marker, previousRoomCode: marker.gameNumber === 2 ? "FIRST" : "",
+          matchFormat: "bo3", seriesId: "played-series", phase: "in_game"
+        } }), { ts: mode === "stale journal" ? marker.startedAt - 3_600_000 : marker.startedAt }));
+      }
+      const completedAt = startedAt + 2 * 60_000;
+      await service.appendFrame(atlasFrame(JSON.stringify({ type: "room_shell_sync", sessionDoc: {
+        roomCode: "FRESH", previousRoomCode: "SECOND", gameNumber: 1, seriesId: "FRESH", phase: "lobby"
+      } }), { ts: completedAt }));
+      if (mode === "two played series") {
+        await service.appendFrame(atlasFrame(JSON.stringify({ type: "authoritative_snapshot", gameInstanceId: "FRESH" }), { ts: completedAt + 1 }));
+      }
+      const end = reviewed.events[0];
+      const hasMarkers = mode !== "legacy" && mode !== "legacy restarted" && mode !== "two played series";
+      reviewed.matchSnapshot!.atlasHistoryMarkers = mode === "partial markers" ? markers.slice(1)
+        : mode === "conflicting markers" ? [...markers, { ...markers[1], roomCode: "FRESH" }]
+        : hasMarkers ? markers : undefined;
+      reviewed.events = [
+        { ...end, kind: "match-snapshot", payload: { roomCode: "SECOND" } },
+        { ...end, capturedAt: new Date(completedAt + 10).toISOString(), payload: {
+          reason: "manual-force-review", roomCode: "FRESH", ...(mode !== "two played series" ? { seriesId: "FRESH" } : {})
+        } }
+      ];
+      if (mode === "restarted" || mode === "legacy restarted") {
+        const journals = (await readdir(join(directory, "Raw Capture"))).filter(name => name.endsWith(".riftlite-active.jsonl"));
+        expect(journals).toHaveLength(2);
+        const writer = service as unknown as { closeSessionJournalHandle(id: string): Promise<void> };
+        for (const journal of journals) await writer.closeSessionJournalHandle(journal.split(".")[0]);
+        service = new RawCaptureService(store);
+      }
+      const saved = await service.finishForReplay(reviewed);
+      if (mode === "two played series" || mode === "stale journal" || mode === "conflicting markers") {
+        expect(saved.rawCapture).toBeUndefined();
+      } else {
+        expect(saved.rawCapture).toMatchObject({ roomCodes: rooms, seriesId: "played-series", messageCount: 2 });
+      }
+    }
+  );
+
   it("keeps one Atlas BO3 raw session across per-game room code changes", async () => {
     const replayDirectory = await tempReplayDirectory();
     const store = fakeStore(settings({ enabled: true }, replayDirectory));
@@ -4621,6 +4846,30 @@ describe("RawCaptureService", () => {
     expect(await service.getStatus()).toMatchObject({ active: false, lastError: undefined });
   });
 
+  it.each(["unique", "overlapping", "late fragment"])("checks active and recovered games together for an identity-free finish (%s)", async scenario => {
+    const startedAt = Date.parse("2026-09-20T10:00:00.000Z");
+    const completedAt = startedAt + 15 * 60_000;
+    const { service, store } = await recoveredManifestHarness([{ type: "authoritative_snapshot" }], {
+      firstSeenAt: new Date(scenario === "late fragment" ? completedAt - 30_000 : startedAt).toISOString(),
+      lastSeenAt: new Date(completedAt).toISOString(),
+      roomCode: "RECOVERED", webReplayAutoUploadEligible: false
+    }, { recoveryDisposition: "replay" });
+    if (scenario === "overlapping") {
+      await service.appendFrame(atlasFrame(JSON.stringify({ type: "matched", roomCode: "OTHER" }), { ts: startedAt }));
+      await service.appendFrame(atlasFrame(JSON.stringify({ type: "authoritative_snapshot" }), { ts: completedAt }));
+    }
+    const record = { ...replay("late-review", ""), capturedAt: new Date(startedAt).toISOString() };
+    const saved = await service.finishForReplay(record, { completedAt: new Date(completedAt).toISOString() });
+    if (scenario !== "unique") {
+      expect(saved.rawCapture).toBeUndefined();
+      expect(await store.getReplays()).toEqual([]);
+      expect((await service.getStatus()).active).toBe(scenario === "overlapping");
+    } else {
+      expect(saved.rawCapture?.captureSessionId).toBe("older-recovery");
+      expect((await service.getStatus()).lastError).toBeUndefined();
+    }
+  });
+
   it("refuses an ambiguous temporal match between two room-backed sessions", async () => {
     const replayDirectory = await tempReplayDirectory();
     const service = new RawCaptureService(fakeStore(settings({ enabled: true }, replayDirectory)));
@@ -4662,7 +4911,7 @@ describe("RawCaptureService", () => {
     expect(saved?.rawCapture).toBeUndefined();
     expect(await service.getStatus()).toMatchObject({
       active: true,
-      lastError: "Raw capture was not attached because no unique active session matched the replay identity and time window."
+      lastError: "RiftLite couldn’t identify a single Atlas recording for Ahri vs Vex. Any available recordings have been kept."
     });
   });
 
@@ -4748,6 +4997,10 @@ describe("RawCaptureService", () => {
     const secondSaved = await service.finishForReplay(secondReplay);
 
     expect(secondSaved.rawCapture).toBeUndefined();
+    const staleIdentifiers = await service.finishForReplay(secondReplay, {
+      captureSessionId: firstSaved.rawCapture!.captureSessionId, matchId: firstReplay.matchId, replayId: firstReplay.id
+    });
+    expect(staleIdentifiers.rawCapture).toBeUndefined();
     expect((await store.getReplays()).find((candidate) => candidate.id === secondReplay.id)?.rawCapture)
       .toBeUndefined();
     expect((await store.getReplays()).find((candidate) => candidate.id === firstReplay.id)?.rawCapture?.captureSessionId)

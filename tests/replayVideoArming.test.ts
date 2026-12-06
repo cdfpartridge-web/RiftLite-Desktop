@@ -38,7 +38,7 @@ function mediaSource(kind = "game-frame-direct") {
   };
 }
 
-function harness() {
+function harness(overrides: Record<string, unknown> = {}) {
   let url = "https://play.riftatlas.com/";
   const prepareDisplayReplaySource = vi.fn<(...args: unknown[]) => Promise<ReturnType<typeof mediaSource> | null>>()
     .mockResolvedValue(null);
@@ -73,8 +73,9 @@ function harness() {
     showActionFeedback: vi.fn(),
     reportReplayVideoDebug: vi.fn()
   };
-  const api = new Function(...Object.keys(environment), `${compiled}\nreturn {${names.join(",")}};`)
-    (...Object.values(environment)) as {
+  const bindings = { ...environment, ...overrides };
+  const api = new Function(...Object.keys(bindings), `${compiled}\nreturn {${names.join(",")}};`)
+    (...Object.values(bindings)) as {
       armReplayVideoSource(platform?: string): Promise<void>;
       maybeStartReplayVideo(event: unknown): Promise<void>;
       stopArmedReplaySources(): void;
@@ -213,5 +214,58 @@ describe("speculative replay video arming", () => {
     resolve(null);
     await pending;
     expect(h.replayVideoStartPendingRef.current).toBe(false);
+  });
+});
+
+describe("continuous direct recording through a resize", () => {
+  const formats = ["video/webm;codecs=vp8,opus", "video/mp4;codecs=avc3.640028,mp4a.40.2", "video/mp4;codecs=avc1.640028,mp4a.40.2"];
+  it.each(formats)("keeps one recorder and the mixed audio track for %s", async (mimeType) => {
+    const direct = mediaSource();
+    const fixedVideoTrack = {};
+    const mixedAudioTrack = {};
+    const mixedStream = { getVideoTracks: () => [direct.track], getAudioTracks: () => [mixedAudioTrack] };
+    const getContext = vi.fn(() => ({}));
+    const canvas = { getContext, captureStream: () => ({ getVideoTracks: () => [fixedVideoTrack] }) };
+    const createElement = vi.fn((tag: string) => tag === "canvas" ? canvas : { play: async () => undefined });
+    const startReplayVideoCapture = vi.fn().mockResolvedValue({ id: "resize-test", startedAt: new Date().toISOString() });
+    const host = Object.assign(new EventTarget(), { riftlite: { startReplayVideoCapture } });
+    const recorderStart = vi.fn();
+    const recordedStreams: Array<typeof mixedStream> = [];
+    const h = harness({
+      window: host, document: { createElement },
+      MediaStream: class {
+        constructor(private tracks: unknown[]) {}
+        getVideoTracks() { return this.tracks.slice(0, 1); }
+        getAudioTracks() { return this.tracks.slice(1); }
+      },
+      MediaRecorder: class {
+        constructor(stream: typeof mixedStream, format: { mimeType: string }) {
+          // Exercise fallback after a codec advertised as supported fails to initialise.
+          if (format.mimeType !== mimeType) throw new Error("Unavailable encoder");
+          recordedStreams.push(stream);
+        }
+        start = recorderStart;
+      },
+      settingsRef: { current: { replayCaptureEnabled: true, replayVideoEnabled: true, replayVideoQuality: "sharp" } },
+      REPLAY_VIDEO_PROFILES: { sharp: { width: 1920, height: 1080, fps: 24, bitrateKbps: 1100 } },
+      REPLAY_VIDEO_WRITE_CHUNK_MS: 5000,
+      composeReplayRecorderStream: async () => ({ stream: mixedStream, gameAudioIncluded: true, micAudioIncluded: true }),
+      supportedReplayVideoFormats: () => formats.map(recorderMimeType => ({ fileMimeType: recorderMimeType.split(";")[0], recorderMimeType })),
+      installReplayVideoFailureGuard: vi.fn(), startReplayShadowClipRuntime: vi.fn(),
+      drawDirectGameFrameReplayFrame: vi.fn(), scheduleDirectGameFrameReplayFrame: vi.fn()
+    });
+    h.prepareDisplayReplaySource.mockResolvedValueOnce(direct);
+    await h.maybeStartReplayVideo({ kind: "match-start", platform: "atlas", capturedAt: new Date().toISOString(), payload: {} });
+    host.dispatchEvent(new Event("resize"));
+    host.dispatchEvent(new Event("resize"));
+    expect(startReplayVideoCapture).toHaveBeenCalledOnce();
+    expect(recorderStart).toHaveBeenCalledOnce();
+    expect(recordedStreams[0].getVideoTracks()).toEqual([mimeType.includes("avc1") ? fixedVideoTrack : direct.track]);
+    expect(recordedStreams[0].getAudioTracks()).toEqual([mixedAudioTrack]);
+    expect(createElement.mock.calls.filter(([tag]) => tag === "canvas")).toHaveLength(mimeType.includes("avc1") ? 1 : 0);
+    if (mimeType.includes("avc1")) {
+      expect(getContext).toHaveBeenCalledWith("2d", expect.objectContaining({ willReadFrequently: true }));
+    }
+    expect(direct.track.stop).not.toHaveBeenCalled();
   });
 });

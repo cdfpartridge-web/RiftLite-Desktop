@@ -1,4 +1,5 @@
-import type { ReplayRecord, ReplayVideoAsset } from "../../shared/types.js";
+import type { ReplayFlag, ReplayRecord, ReplayVideoAsset } from "../../shared/types.js";
+import { mergeLiveReplayFlags, targetLiveFlagToVideo } from "../../shared/liveReplayFlags.js";
 import type { RiftLiteStore } from "./store.js";
 
 type ReplayVideoAttachmentStore = Pick<RiftLiteStore, "getReplays" | "updateReplay">;
@@ -9,6 +10,7 @@ export type ReplayVideoAttachmentResult = {
 };
 
 export type ReplayVideoAttachmentOptions = {
+  flags?: ReplayFlag[];
   attempts?: number;
   retryDelayMs?: number;
   wait?: (delayMs: number) => Promise<void>;
@@ -38,11 +40,20 @@ export async function attachReplayVideoToStore(
           video.durationMs &&
           current.video.durationMs > video.durationMs + 10_000
         ) {
+          if (options.flags?.length) {
+            const retained = current.video;
+            const flags = options.flags.map((flag) => targetLiveFlagToVideo(flag, retained, current.id));
+            return { ...current, flags: mergeLiveReplayFlags(current.flags, flags) };
+          }
           return current;
         }
         attached = true;
-        return { ...current, video };
-      });
+        return {
+          ...current,
+          video,
+          ...(options.flags?.length ? { flags: mergeLiveReplayFlags(current.flags, options.flags) } : {})
+        };
+      }, { requireKeptMatch: true });
       if (saved) {
         return { replay: saved, attached };
       }

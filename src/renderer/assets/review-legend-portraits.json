@@ -1,0 +1,234 @@
+{
+  "Ahri": {
+    "tile": 0,
+    "print": "OGN-255"
+  },
+  "Akali": {
+    "tile": 1,
+    "print": "VEN-139"
+  },
+  "Ambessa": {
+    "tile": 2,
+    "print": "VEN-153"
+  },
+  "Annie": {
+    "tile": 3,
+    "print": "OGS-017"
+  },
+  "Azir": {
+    "tile": 4,
+    "print": "SFD-197"
+  },
+  "Darius": {
+    "tile": 5,
+    "print": "OGN-253"
+  },
+  "Diana": {
+    "tile": 6,
+    "print": "UNL-197"
+  },
+  "Draven": {
+    "tile": 7,
+    "print": "SFD-185"
+  },
+  "Ekko": {
+    "tile": 8,
+    "print": "RAD-139"
+  },
+  "Evelynn": {
+    "tile": 9,
+    "print": "RAD-153"
+  },
+  "Ezreal": {
+    "tile": 10,
+    "print": "SFD-199"
+  },
+  "Fiora": {
+    "tile": 11,
+    "print": "SFD-205"
+  },
+  "Garen": {
+    "tile": 12,
+    "print": "OGS-023"
+  },
+  "Irelia": {
+    "tile": 13,
+    "print": "SFD-195"
+  },
+  "Ivern": {
+    "tile": 14,
+    "print": "UNL-195"
+  },
+  "Jarvan IV": {
+    "tile": 15,
+    "print": "RAD-155"
+  },
+  "Jax": {
+    "tile": 16,
+    "print": "SFD-193"
+  },
+  "Jayce": {
+    "tile": 17,
+    "print": "VEN-149"
+  },
+  "Jhin": {
+    "tile": 18,
+    "print": "UNL-181"
+  },
+  "Jinx": {
+    "tile": 19,
+    "print": "OGN-251"
+  },
+  "K'Sante": {
+    "tile": 20,
+    "print": "RAD-147"
+  },
+  "Kai'Sa": {
+    "tile": 21,
+    "print": "OGN-247"
+  },
+  "Kennen": {
+    "tile": 22,
+    "print": "VEN-155"
+  },
+  "Kha'Zix": {
+    "tile": 23,
+    "print": "UNL-201"
+  },
+  "LeBlanc": {
+    "tile": 24,
+    "print": "UNL-199"
+  },
+  "Lee Sin": {
+    "tile": 25,
+    "print": "OGN-257"
+  },
+  "Leona": {
+    "tile": 26,
+    "print": "OGN-261"
+  },
+  "Lillia": {
+    "tile": 27,
+    "print": "UNL-189"
+  },
+  "Lucian": {
+    "tile": 28,
+    "print": "SFD-183"
+  },
+  "Lux": {
+    "tile": 29,
+    "print": "OGS-021"
+  },
+  "Master Yi, Wuju Bladesman": {
+    "tile": 30,
+    "print": "OGS-019"
+  },
+  "Master Yi, Wuju Master": {
+    "tile": 31,
+    "print": "UNL-191"
+  },
+  "Mel": {
+    "tile": 32,
+    "print": "VEN-151"
+  },
+  "Miss Fortune": {
+    "tile": 33,
+    "print": "OGN-267"
+  },
+  "Mordekaiser": {
+    "tile": 34,
+    "print": "RAD-143"
+  },
+  "Nasus": {
+    "tile": 35,
+    "print": "VEN-145"
+  },
+  "Orianna": {
+    "tile": 36,
+    "print": "RAD-145"
+  },
+  "Ornn": {
+    "tile": 37,
+    "print": "SFD-189"
+  },
+  "Poppy": {
+    "tile": 38,
+    "print": "UNL-203"
+  },
+  "Pyke": {
+    "tile": 39,
+    "print": "UNL-185"
+  },
+  "Rek'Sai": {
+    "tile": 40,
+    "print": "SFD-187"
+  },
+  "Renata Glasc": {
+    "tile": 41,
+    "print": "SFD-201"
+  },
+  "Renekton": {
+    "tile": 42,
+    "print": "VEN-141"
+  },
+  "Rengar": {
+    "tile": 43,
+    "print": "UNL-183"
+  },
+  "Riven": {
+    "tile": 44,
+    "print": "RAD-114"
+  },
+  "Rumble": {
+    "tile": 45,
+    "print": "SFD-181"
+  },
+  "Seraphine": {
+    "tile": 46,
+    "print": "RAD-151"
+  },
+  "Sett": {
+    "tile": 47,
+    "print": "OGN-269"
+  },
+  "Shen": {
+    "tile": 48,
+    "print": "VEN-147"
+  },
+  "Sivir": {
+    "tile": 49,
+    "print": "SFD-203"
+  },
+  "Teemo": {
+    "tile": 50,
+    "print": "OGN-263"
+  },
+  "Vex": {
+    "tile": 51,
+    "print": "UNL-193"
+  },
+  "Vi": {
+    "tile": 52,
+    "print": "UNL-187"
+  },
+  "Viktor": {
+    "tile": 53,
+    "print": "OGN-265"
+  },
+  "Volibear": {
+    "tile": 54,
+    "print": "OGN-249"
+  },
+  "Yasuo": {
+    "tile": 55,
+    "print": "OGN-259"
+  },
+  "Zed": {
+    "tile": 56,
+    "print": "VEN-143"
+  },
+  "Ziggs": {
+    "tile": 57,
+    "print": "RAD-141"
+  }
+}

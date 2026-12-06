@@ -151,7 +151,7 @@ export function EnhancedInsightsIntro({
             <ul>
               <li><Check size={14} aria-hidden="true" /><span><strong>Sequence</strong> — turns, active player, action order and score path</span></li>
               <li><Check size={14} aria-hidden="true" /><span><strong>Game state</strong> — runes, card movement, battlefields and combat when available</span></li>
-              <li><Check size={14} aria-hidden="true" /><span><strong>Your context</strong> — review markers, notes, sideboard changes and a match-time snapshot of the relevant Deck Notebook plan</span></li>
+              <li><Check size={14} aria-hidden="true" /><span><strong>Your context</strong> — play bookmarks, notes, sideboard changes and the Deck Notebook plan you had for that game</span></li>
             </ul>
           </section>
 

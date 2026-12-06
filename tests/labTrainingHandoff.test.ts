@@ -91,9 +91,18 @@ describe("lab training navigation handoff", () => {
       { id: "deck-2", sourceKey: "atlas:two", sourceUrl: "https://decks/two", title: "Tempo", legend: "Kennen" }
     ];
     expect(resolveLabTrainingDeckId({ deckSourceKey: "ATLAS:ONE" }, decks)).toBe("deck-1");
+    expect(resolveLabTrainingDeckId({ deckSourceKey: "ATLAS:ONE", deckSourceUrl: "https://decks/two" }, decks)).toBe("deck-1");
     expect(resolveLabTrainingDeckId({ deckSourceUrl: "https://decks/two" }, decks)).toBe("deck-2");
     expect(resolveLabTrainingDeckId({ deckName: "Tempo", playerLegend: "Irelia" }, decks)).toBe("deck-1");
     expect(resolveLabTrainingDeckId({ deckName: "Tempo" }, decks)).toBe("");
     expect(resolveLabTrainingDeckId({ deckSourceKey: "missing", deckName: "Tempo", playerLegend: "Unknown" }, decks)).toBe("");
+  });
+
+  it("recognises an older match link after refreshing the deck, without guessing between copies", () => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    const match = { deckSourceUrl: `https://piltoverarchive.com/decks/view/${id}` };
+    const deck = { id: "local-1", sourceUrl: `https://piltoverarchive.com/decks/${id}`, title: "Tempo", legend: "Irelia" };
+    expect(resolveLabTrainingDeckId(match, [deck])).toBe(deck.id);
+    expect(resolveLabTrainingDeckId(match, [deck, { ...deck, id: "local-2" }])).toBe("");
   });
 });

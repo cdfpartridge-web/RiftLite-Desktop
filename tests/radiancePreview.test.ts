@@ -12,7 +12,7 @@ const cards = registry.cards.filter(card => card.setCode === "RAD");
 describe("Radiance preview capture and artwork", () => {
   it("resolves every revealed print from collector codes and available Riot image hashes", async () => {
     const resolver = new TcgaResolver(resolve("resources/tcga_card_lookup.json"));
-    expect(cards).toHaveLength(218);
+    expect(cards).toHaveLength(224);
     for (const card of cards) {
       await expect(resolver.resolveCard(card.printId)).resolves.toBe(card.name);
       if (card.imageHash) await expect(resolver.resolveCard(card.imageHash)).resolves.toBe(card.name);
@@ -48,7 +48,7 @@ describe("Radiance preview capture and artwork", () => {
     }
     expect(resolveBundledCardImage("RAD-168")).not.toBe(resolveBundledCardImage("RAD-168*"));
     expect(resolveBundledCardImage("RAD-R04A")).not.toBe(resolveBundledCardImage("OGN-126"));
-    expect(registry.stats.bySet.RAD.uniquePrints).toBe(218);
+    expect(registry.stats.bySet.RAD.uniquePrints).toBe(224);
   });
 
   it("supports newly revealed champion costs, setup cards and the corrected printed title", () => {

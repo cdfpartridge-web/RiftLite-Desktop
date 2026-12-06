@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { CaptureCoordinator, shouldOpenMatchCapturePopup } from "../src/main/services/captureCoordinator";
-import type { CaptureEvent, GamePlatform, MatchDraft, UserSettings } from "../src/shared/types";
+import type { AtlasAuthoritativeGameResult, AtlasAuthoritativeMatchSignal } from "../src/shared/atlasAuthoritativeMatch";
+import { atlasGameResultCaptureEvent } from "../src/shared/atlasGameResultCapture";
+import type { AtlasBreakdownReady, CaptureEvent, GamePlatform, MatchDraft, UserSettings } from "../src/shared/types";
 
 vi.mock("electron", () => {
   class MockNotification {
@@ -220,6 +222,148 @@ function coordinatorHarness(options: {
 }
 
 describe("CaptureCoordinator", () => {
+  it.each([
+    { result: "Loss", record: "1-2", winners: ["loss", "win", "loss"] },
+    { result: "Win", record: "2-0", winners: ["win", "win"] }
+  ] as const)("publishes one automatic review on the deciding Atlas receipt for a $record series", async ({ result, record, winners }) => {
+    const { coordinator, saved, sent } = coordinatorHarness();
+    const scores = [[4, 0], [6, 1], [6, 4]];
+    const battlefields = ["Rockfall Path", "Targon's Peak", "The Academy"];
+    const seats = ["2nd", "1st", "2nd"];
+    const series = "live-series";
+    const received: AtlasAuthoritativeGameResult[] = [];
+    const notices = () => sent.filter(item => item.channel === "match:draft");
+    for (const [i, winner] of winners.entries()) {
+      const gameNumber = i + 1;
+      const roomCode = ["FIRST", "SECOND", "THIRD"][i];
+      const time = (seconds: number) => new Date(Date.UTC(2026, 10, 26, 10, 10 * gameNumber, seconds)).toISOString();
+      const [myPoints, opponentPoints] = scores[i];
+      const score = { me: String(myPoints), opp: String(opponentPoints) };
+      const board = {
+        active: true, format: "Bo3", atlasSeriesId: series, roomCode, atlasHistoryGameNumber: gameNumber,
+        atlasHistoryStartedAt: Date.parse(time(0)), myName: "BMU", opponentName: "Rival",
+        myChampion: "Nasus", opponentChampion: "Jayce", myBattlefield: battlefields[i]
+      };
+      await coordinator.handleEvent(event("match-start", {
+        ...board, reason: i === 1 ? "atlas-room-changed" : "mutation", score: { me: "0", opp: "0" }
+      }, time(0), "atlas"));
+      await coordinator.handleEvent(event("match-update", {
+        ...board, reason: "atlas-websocket-seat", wentFirst: seats[i]
+      }, time(1), "atlas"));
+      await coordinator.handleEvent(event("match-snapshot", { ...board, score }, time(2), "atlas"));
+      if (gameNumber === 2) {
+        await coordinator.handleEvent(event("match-end", {
+          ...board, score, reason: "result-text-detected", atlasResultKind: "game-result",
+          atlasBo3GameNumber: 2, endText: "Confirm Game 2 Winner"
+        }, time(3), "atlas"));
+      }
+      expect(saved).toHaveLength(0);
+      expect(notices()).toHaveLength(0);
+      received.push({ gameNumber, roomCode, result: winner, myPoints, opponentPoints });
+      const signal: AtlasAuthoritativeMatchSignal = {
+        frameType: "authoritative_snapshot", roomCode, gameInstanceId: roomCode, gameNumber,
+        seriesId: series, format: "Bo3", myName: "BMU", opponentName: "Rival", score,
+        gameHistoryStartedAt: Date.parse(time(0)), completedGames: [...received]
+      };
+      if (gameNumber === 2) {
+        const foreign = atlasGameResultCaptureEvent({
+          ...signal, seriesId: "another-series",
+          completedGames: received.map(game => ({ ...game, result: "loss", opponentPoints: 8 }))
+        }, time(4))!;
+        await coordinator.handleEvent(foreign);
+        expect(saved).toHaveLength(0);
+      }
+      const receipt = atlasGameResultCaptureEvent(signal, time(5))!;
+      await coordinator.handleEvent(receipt);
+      await coordinator.handleEvent({ ...receipt, id: `second-route-${receipt.id}`, capturedAt: time(6) });
+      if (gameNumber < winners.length) {
+        expect(saved).toHaveLength(0);
+        expect(notices()).toHaveLength(0);
+      } else {
+        expect(notices()).toHaveLength(1);
+        await coordinator.handleEvent(atlasMatchComplete({ ...board, score }, time(7)));
+      }
+    }
+    expect(saved).toHaveLength(1);
+    expect(notices()).toHaveLength(1);
+    expect(saved[0]).toMatchObject({ result, score: record, format: "Bo3" });
+    expect(saved[0].games.map(game => [game.gameNumber, game.result, game.myPoints, game.oppPoints, game.myBattlefield, game.wentFirst])).toEqual(
+      winners.map((winner, i) => [i + 1, winner === "win" ? "Win" : "Loss", ...scores[i], battlefields[i], seats[i]])
+    );
+    await coordinator.waitForAllReplayFinalizations();
+  });
+
+  it("offers the saved Atlas breakdown even when no raw lifecycle game boundary was recorded", async () => {
+    const {coordinator, sent, saved} = coordinatorHarness();
+    const board = {active: true, format: "Bo1", myName: "BMU", myChampion: "Nasus", opponentChampion: "Master Yi",
+      opponentName: "Rival", score: {me: "8", opp: "7", source: "atlas-score-track"}};
+    const start = event("match-start", board, "2026-11-25T22:04:34.000Z", "atlas");
+    const end = event("match-end", {...board, active: false, reason: "inactive-debounce"}, "2026-11-25T22:18:51.000Z", "atlas", "https://play.riftatlas.com/");
+    await coordinator.handleEvent(start);
+    await coordinator.handleEvent(end);
+    await coordinator.handleEvent(end);
+    const offers = sent.filter(item => item.channel === "atlas:game-breakdown-ready");
+    expect(saved).toHaveLength(1);
+    expect(offers).toHaveLength(1);
+    expect(offers[0].payload).toMatchObject({matchId: saved[0].id, sessionStartedAt: start.capturedAt, gameNumber: 1});
+    expect(sent.findIndex(item => item.channel === "match:draft")).toBeLessThan(sent.indexOf(offers[0]));
+    await coordinator.waitForAllReplayFinalizations();
+  });
+
+  it("offers one read-only BO3 game preview and retires it when the next game starts", async () => {
+    const {coordinator, sent, saved, savedReplays} = coordinatorHarness({enhancedInsightsEnabled: true});
+    const board = {active: true, format: "Bo3", myName: "BMU", opponentName: "Rival", myChampion: "LeBlanc", opponentChampion: "Jax"};
+    const start = event("match-start", {...board, score: {me: "0", opp: "0"}}, "2026-11-25T18:00:00.000Z", "atlas");
+    await coordinator.handleEvent(start);
+    const score = {me: "8", opp: "5"};
+    await coordinator.handleEvent(event("match-snapshot", {...board, score, rows: [{key:"played",text:"18:03 BMU played Hidden Blade."}]}, "2026-11-25T18:03:00.000Z", "atlas"));
+    const finished = event("match-end", {...board, score, atlasResultKind: "game-result", atlasBo3GameNumber: 1,
+      endText: "Confirm Game 1 Winner"}, "2026-11-25T18:03:15.000Z", "atlas");
+    await coordinator.handleEvent(finished);
+    const offers = () => sent.filter(item => item.channel === "atlas:game-breakdown-ready").map(item => item.payload as AtlasBreakdownReady);
+    expect(offers()).toHaveLength(1);
+    const notice = offers()[0];
+    expect(notice).toMatchObject({sessionStartedAt: start.capturedAt, gameNumber: 1});
+    expect(notice.matchId).toBeUndefined();
+    const preview = coordinator.getAtlasBreakdownPreview(notice.id);
+    expect(preview?.match.games).toEqual([expect.objectContaining({gameNumber:1,myPoints:8,oppPoints:5})]);
+    expect(preview?.replay.structuredEvents).toEqual(expect.arrayContaining([expect.objectContaining({gameNumber:1,text:"BMU played Hidden Blade."})]));
+    expect(coordinator.getAtlasBreakdownPreview("unrelated")).toBeNull();
+    await coordinator.handleEvent({...finished, id:"duplicated-result"});
+    expect(offers()).toHaveLength(1);
+    expect(saved).toHaveLength(0);
+    expect(savedReplays).toHaveLength(0);
+    await coordinator.handleEvent({...start, id:"next-game", capturedAt:"2026-11-25T18:04:00.000Z"});
+    expect(coordinator.getAtlasBreakdownPreview(notice.id)).toBeNull();
+    expect(coordinator.hasActiveCaptureSession("atlas")).toBe(true);
+    await coordinator.forceReview("atlas");
+    expect(offers()).toHaveLength(1);
+    await coordinator.waitForAllReplayFinalizations();
+  });
+
+  it("keeps a BO3 winner selection with no confirmed outcome quiet", async () => {
+    const {coordinator, sent, saved} = coordinatorHarness();
+    const board = {active: true, format: "Bo3", myName: "BMU", opponentName: "Rival", score: {me: "4", opp: "3"}};
+    await coordinator.handleEvent(event("match-start", board, "2026-11-25T18:00:00.000Z", "atlas"));
+    await coordinator.handleEvent(event("match-end", {...board, atlasResultKind: "game-result", atlasBo3GameNumber: 1,
+      endText: "Confirm Game 1 Winner"}, "2026-11-25T18:03:15.000Z", "atlas"));
+    expect(sent.some(item => item.channel === "atlas:game-breakdown-ready")).toBe(false);
+    expect(saved).toHaveLength(0);
+    await coordinator.forceReview("atlas");
+    await coordinator.waitForAllReplayFinalizations();
+  });
+
+  it("keeps a failed match save reviewable without offering a missing history row", async () => {
+    const {coordinator, sent, saved} = coordinatorHarness({failSave:true});
+    const board = {active: true, format: "Bo1", myName: "BMU", opponentName: "Rival", score: {me: "8", opp: "6"}};
+    await coordinator.handleEvent(event("match-start", board, "2026-11-25T18:00:00.000Z", "atlas"));
+    await coordinator.handleEvent(atlasMatchComplete(board, "2026-11-25T18:03:15.000Z"));
+    expect(sent.some(item => item.channel === "match:draft")).toBe(true);
+    expect(sent.some(item => item.channel === "atlas:game-breakdown-ready")).toBe(false);
+    expect(saved).toHaveLength(0);
+    await coordinator.waitForAllReplayFinalizations();
+  });
+
   it("pins the main-process Enhanced Insights choice onto the renderer match-start event", async () => {
     const { coordinator, sent } = coordinatorHarness({ enhancedInsightsEnabled: true });
 
@@ -988,6 +1132,23 @@ describe("CaptureCoordinator", () => {
       }),
       undefined
     );
+  });
+
+  it("delivers the saved Atlas turn log to the open result form before the raw capture attaches", async () => {
+    const atRawFinalisation = vi.fn();
+    const { coordinator, sent } = coordinatorHarness({
+      replayCaptureEnabled: true,
+      finalizeRawCaptureForMatch: vi.fn(async () => atRawFinalisation(sent.map(item => item.channel)))
+    });
+    await coordinator.handleEvent(event("match-start", {
+      active: true, format: "Bo1", roomCode: "LOGROOM", myChampion: "Nasus", opponentChampion: "Jayce",
+      score: { me: "8", opp: "5" }
+    }, "2026-11-25T10:00:00Z", "atlas"));
+    await coordinator.handleEvent(atlasMatchComplete({ format: "Bo1", roomCode: "LOGROOM" }, "2026-11-25T10:01:00Z"));
+    await coordinator.waitForAllReplayFinalizations();
+    const draft = sent.find(item => item.channel === "match:draft")?.payload as MatchDraft;
+    expect(sent.find(item => item.channel === "replay:updated")?.payload).toMatchObject({ matchId: draft.id, platform: "atlas" });
+    expect(atRawFinalisation).toHaveBeenCalledWith(expect.arrayContaining(["match:draft", "replay:updated"]));
   });
 
   it("still opens the review popup when local storage fails during capture", async () => {
@@ -3591,6 +3752,54 @@ describe("CaptureCoordinator", () => {
       [1, "Win", 6, 2],
       [2, "Win", 7, 5]
     ]);
+  });
+
+  it("uses each Atlas board's Legends when the lobby keeps displaying the first opponent", async () => {
+    const { coordinator, resolver, saved, sent } = coordinatorHarness();
+    const names: Record<string, string> = {
+      "VEN-194S": "Jayce", "RAD-143": "Mordekaiser", "SFD-195": "Irelia", "UNL-185": "Pyke"
+    };
+    resolver.resolveLegend.mockImplementation(async (code: string) => names[code] ?? "");
+    const games = [
+      { code: "VEN-194S", expected: "Jayce" },
+      { code: "RAD-143", expected: "Mordekaiser" },
+      { code: "", expected: "" }
+    ];
+    for (const [index, game] of games.entries()) {
+      const time = (minute: number, second = 0) => new Date(Date.UTC(2026, 11, 1, 6 + index, minute, second)).toISOString();
+      const board = {
+        active: true, format: "Bo1", roomCode: `ROOM${index}`, myName: "BMU", opponentName: `Rival ${index}`,
+        myChampionCode: "SFD-195", opponentChampionCode: game.code
+      };
+      await coordinator.handleEvent(event("match-start", { ...board, score: { me: "0", opp: "0" } }, time(0), "atlas"));
+      await coordinator.handleEvent(event("match-snapshot", { ...board, score: { me: "8", opp: "5" } }, time(20), "atlas"));
+      const lobby = {
+        active: false, format: "Bo1", myChampion: "Pyke", myChampionCode: "UNL-185",
+        myChampionImage: "https://example.com/UNL-185.webp", opponentChampion: "Jayce",
+        opponentChampionCode: "VEN-194S", opponentChampionImage: "https://example.com/VEN-194S.webp"
+      };
+      const url = "https://play.riftatlas.com/";
+      await coordinator.handleEvent(event("match-snapshot", { ...lobby, reason: "mutation" }, time(20, 1), "atlas", url));
+      await coordinator.handleEvent(event("match-end", { ...lobby, reason: "inactive-debounce" }, time(20, 3), "atlas", url));
+      expect(saved).toHaveLength(index + 1);
+      expect(saved[0]).toMatchObject({ myChampion: "Irelia", opponentChampion: game.expected });
+      expect(sent.filter(item => item.channel === "match:draft").at(-1)?.payload)
+        .toMatchObject({ myChampion: "Irelia", opponentChampion: game.expected });
+      expect(saved[0].games[0]).toMatchObject({ myPoints: 8, oppPoints: 5 });
+    }
+    await coordinator.waitForAllReplayFinalizations();
+  });
+
+  it("accepts a Legend first seen on the Atlas game result screen", async () => {
+    const { coordinator, saved } = coordinatorHarness();
+    await coordinator.handleEvent(event("match-start", {
+      active: true, format: "Bo1", myName: "BMU", opponentName: "Rival", score: { me: "1", opp: "4" }
+    }, "2026-12-01T12:00:00Z", "atlas"));
+    await coordinator.handleEvent(atlasMatchComplete({
+      format: "Bo1", opponentChampion: "Jayce", score: { me: "1", opp: "8" }
+    }, "2026-12-01T12:10:00Z"));
+    expect(saved[0]).toMatchObject({ opponentChampion: "Jayce" });
+    await coordinator.waitForAllReplayFinalizations();
   });
 
   it("opens an Atlas BO1 review promptly when a single game exits to the root landing page", async () => {

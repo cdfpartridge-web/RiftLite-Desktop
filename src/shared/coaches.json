@@ -1,0 +1,179 @@
+[
+  {
+    "slug": "icrazyfool",
+    "name": "ICrazyFool",
+    "photo": "icrazyfool.webp",
+    "headline": "Sideboarding and finding your line in close games",
+    "bio": "ICrazyFool coaches Kai’Sa, Rengar and Rumble. He won GoblinCon with Kai’Sa, and on YouTube he walks through the cards he registered, the battlefields he chose and what he changed between games.",
+    "legends": [
+      "Kai’Sa",
+      "Rengar",
+      "Rumble"
+    ],
+    "goals": [
+      "Making decisions",
+      "Preparing for an event"
+    ],
+    "availability": "ask",
+    "teaching": "In his session with BMUCasts, he paused on decisions where two plays looked good. They worked through what the opponent could do to punish each one, then came back to the same question after sideboarding.",
+    "example": {
+      "title": "Kai’Sa into Ornn with BMUCasts",
+      "text": "In their three-game review on 23 November, BMU had eight runes and two lines he liked. Should he clear the board, or play Empyrean? They talked through what Ornn could do next in each case. At the end they came back to sideboarding, weighing risk and how to play the next turn after a mistake."
+    },
+    "decks": [
+      {
+        "name": "GoblinCon winning list",
+        "legend": "Kai’Sa",
+        "note": "The list he took to a 9–1 finish on 21 November 2026, with Kai’Sa, Survivor as his chosen champion.",
+        "url": "https://riftbound.org/meta/kaisa-daughter-of-the-void/11793-icrazyfool"
+      },
+      {
+        "name": "Radiance release tournament list",
+        "legend": "Kai’Sa",
+        "note": "His runner-up list from the Runes & Rift Radiance release event.",
+        "url": "https://runesandrift.com/radiance-set-release-tournament-top-8-decklists/"
+      }
+    ],
+    "results": [
+      {
+        "title": "Winner · GoblinCon Win a Case",
+        "detail": "Kai’Sa · 21 November 2026 · 9–1",
+        "url": "https://riftbound.org/meta/kaisa-daughter-of-the-void/11793-icrazyfool"
+      },
+      {
+        "title": "Runner-up · Runes & Rift Radiance release",
+        "detail": "Kai’Sa · October 2026",
+        "url": "https://runesandrift.com/radiance-set-release-tournament-top-8-decklists/"
+      }
+    ],
+    "video": {
+      "title": "How ICrazyFool won GoblinCon with Kai’Sa",
+      "url": "https://www.youtube.com/watch?v=mp6P8fsxYeg",
+      "image": "icrazyfool-goblincon.webp"
+    },
+    "links": [
+      {
+        "label": "ICrazyFool on YouTube",
+        "url": "https://www.youtube.com/@ICrazyFool"
+      },
+      {
+        "label": "ICrazyFool on X",
+        "url": "https://x.com/ICrazyFooll"
+      },
+      {
+        "label": "Skirmish gameplay and analysis",
+        "url": "https://www.youtube.com/watch?v=_chh0HjJZ30"
+      },
+      {
+        "label": "Radiance runner-up deck walkthrough",
+        "url": "https://www.youtube.com/watch?v=tkQaZvK7lMQ"
+      }
+    ],
+    "contact": {
+      "label": "Message on Discord",
+      "url": "https://discord.com/users/216688044512641025"
+    }
+  },
+  {
+    "slug": "kuvi",
+    "name": "Kuvi",
+    "photo": "kuvi.webp",
+    "headline": "Matchup practice, sideboarding and battlefield order",
+    "bio": "Kuvi coaches players through their own games and writes strategy for Runes & Rift. Their Master Yi analysis looks at how the deck reaches its late game, and their guides with Alanzq cover Ezreal and Kai’Sa matchup by matchup.",
+    "legends": [
+      "Ezreal",
+      "Kai’Sa",
+      "Master Yi"
+    ],
+    "goals": [
+      "Making decisions",
+      "Preparing for an event",
+      "Learning a deck"
+    ],
+    "availability": "ask",
+    "bookingProvider": "metafy",
+    "metafyCoachingUrl": "https://metafy.gg/@kuvi/sessions",
+    "metafyGuidesUrl": "https://metafy.gg/guides/view/masterclass-ezreal-guide-by-alanzq-and-kuv-Zq5KyigrB4W",
+    "teaching": "Bring a game where you were unsure about a few plays. Kuvi starts by asking what you want to improve, then goes through your decisions with you. If you’re preparing for an event, you can work on what to side in and out, which battlefield to choose first and how your plan changes in a particular matchup.",
+    "example": {
+      "title": "How does Master Yi get to the late game?",
+      "text": "Kuvi compares three tournament lists and explains how their choices change the early turns. It’s a good example of the questions you can bring to a review, especially if you keep losing before your strongest cards come online.",
+      "url": "https://runesandrift.com/master-yi-riftbound-deck/"
+    },
+    "decks": [
+      {
+        "name": "Ezreal masterclass",
+        "legend": "Ezreal",
+        "note": "Kuvi and Alanzq’s Metafy guide includes decklists, mulligans, sideboarding and when to play for a point.",
+        "url": "https://metafy.gg/guides/view/masterclass-ezreal-guide-by-alanzq-and-kuv-Zq5KyigrB4W"
+      },
+      {
+        "name": "Kai’Sa masterclass",
+        "legend": "Kai’Sa",
+        "note": "Their joint Metafy guide compares builds and card choices, with matchup chapters and a deck walkthrough.",
+        "url": "https://metafy.gg/guides/view/masterclass-kaisa-guide-by-alanzq-and-kuvi-BOF8fuJDIsu"
+      },
+      {
+        "name": "Master Yi deck analysis",
+        "legend": "Master Yi",
+        "note": "Kuvi’s free Runes & Rift article looks at how the deck evolved across early Regional Opens.",
+        "url": "https://runesandrift.com/master-yi-riftbound-deck/"
+      }
+    ],
+    "results": [
+      {
+        "title": "Winner · Riftbound Meta Weekly",
+        "detail": "July 26 edition · six wins from six rounds",
+        "url": "https://challonge.com/t5x02f3u"
+      },
+      {
+        "title": "Winner · Riftbound Grand Arena Swiss Showdown",
+        "detail": "Finished 4–0 in the community tournament.",
+        "url": "https://challonge.com/riftbound"
+      },
+      {
+        "title": "Semi-finalist · Riftlab Trials I",
+        "detail": "Played Master Yi against Prismaticism’s Darius in the semi-final.",
+        "url": "https://challonge.com/riftlabtrials_1/standings"
+      },
+      {
+        "title": "World Championship Top 16 · Legends of Runeterra",
+        "detail": "Reached the second day of the 2023 World Championship, competing as Kuvira.",
+        "url": "https://masteringruneterra.com/my-worlds-run-experience-and-what-i-learned/"
+      },
+      {
+        "title": "Eternal Runeterra Open winner · Legends of Runeterra",
+        "detail": "Qualified for the 2023 World Championship with an Eternal Open win.",
+        "url": "https://playruneterra.com/en-us/news/competitive/worlds-viewers-guide/"
+      }
+    ],
+    "video": {
+      "title": "Watch Kuvi’s Master Yi against Prismaticism’s Darius",
+      "url": "https://www.youtube.com/watch?v=RN4_7VL2_hc",
+      "image": "kuvi-riftlab.webp"
+    },
+    "links": [
+      {
+        "label": "Kuvi on X",
+        "url": "https://x.com/Kuvi_Lor"
+      },
+      {
+        "label": "Kuvi on Twitch",
+        "url": "https://www.twitch.tv/KuviLive"
+      },
+      {
+        "label": "Kuvi’s Rift on Metafy",
+        "url": "https://metafy.gg/@kuvi"
+      },
+      {
+        "label": "Members’ Discord on Metafy",
+        "url": "https://metafy.gg/@kuvi/discords"
+      },
+      {
+        "label": "Kuvi’s articles on Runes & Rift",
+        "url": "https://runesandrift.com/author/kuvi/"
+      }
+    ],
+    "contact": null
+  }
+]

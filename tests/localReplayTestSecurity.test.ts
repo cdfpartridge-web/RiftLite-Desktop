@@ -51,8 +51,13 @@ describe("explicit isolated local replay test", () => {
     expect(localReplayTestRequestAllowed("http://127.0.0.1:4227/api/v2/replays/test/atlas-postgame", "xhr", "POST")).toBe(true);
     const card = "https://cdn.piltoverarchive.com/cards/OGN-001.webp";
     expect(localReplayTestRequestAllowed(card, "image", "GET")).toBe(true);
+    const openRiftArt = "https://openrift.app/media/cards/01234567-89ab-cdef-0123-456789abcdef-full.webp";
+    expect(localReplayTestRequestAllowed(openRiftArt, "image", "GET")).toBe(true);
     for (const [url, type, method] of [
       [card, "xhr", "GET"], [card, "image", "POST"], ["https://cdn.piltoverarchive.com/api/auth", "image", "GET"],
+      [openRiftArt, "xhr", "GET"], [openRiftArt, "image", "POST"],
+      [openRiftArt.replace("openrift.app", "openrift.app.example"), "image", "GET"],
+      ["https://openrift.app/media/cards/index.html", "image", "GET"],
       ["https://cdn.piltoverarchive.com.evil.example/cards/card.webp", "image", "GET"],
       ["https://user@cdn.piltoverarchive.com/cards/card.webp", "image", "GET"],
       ["https://play.riftatlas.com/api/auth/get-session", "xhr", "GET"],
@@ -84,6 +89,21 @@ describe("explicit isolated local replay test", () => {
     const request = new Request("http://127.0.0.1:4227/local/status", { redirect: "follow" });
     await isolated(request);
     expect(implementation).toHaveBeenLastCalledWith(request, { redirect: "error" });
+  });
+  it("allows an anonymous canonical public deck read only in the opted-in desktop tester", async () => {
+    const page = "https://piltoverarchive.com/decks/99ff8f7b-4680-40aa-887e-83652929371c";
+    const implementation = vi.fn<typeof fetch>().mockResolvedValue(new Response(""));
+    const desktopFetch = localReplayTestFetch(implementation, true);
+    await expect(localReplayTestFetch(implementation)(page)).rejects.toThrow();
+    for (const url of [page + "?share=1", page + "/edit", page.replace(".com/", ".com.example/")]) {
+      await expect(desktopFetch(url)).rejects.toThrow();
+    }
+    await expect(desktopFetch(page, { method: "POST" })).rejects.toThrow();
+    expect(implementation).not.toHaveBeenCalled();
+    await desktopFetch(page, { headers: { Authorization: "unused" }, redirect: "follow" });
+    expect(implementation).toHaveBeenCalledWith(page, {
+      headers: { Accept: "text/html,application/xhtml+xml" }, redirect: "error", credentials: "omit", signal: undefined
+    });
   });
   it("connects capability through trusted app IPC without giving the guest auth or capture trust", () => {
     const main = readFileSync(new URL("../src/main/main.ts", import.meta.url), "utf8");

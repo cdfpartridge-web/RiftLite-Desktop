@@ -56,6 +56,19 @@ async function withStore(action: (store: RiftLiteStore, directory: string) => Pr
 }
 
 describe("RiftLiteStore replay cache consistency", () => {
+  it("checks the retained match and replay again when a deferred VOD is attached", async () => withStore(async store => {
+    const update = vi.fn((row: ReplayRecord) => ({ ...row, title: "Updated VOD" }));
+    const options = { requireKeptMatch: true };
+    await store.saveMatch({ ...parentMatch(), keepReplay: false });
+    expect(await store.updateReplay(replay().id, update, options)).toBeNull();
+    expect(update).not.toHaveBeenCalled();
+    await store.saveMatch({ ...parentMatch(), keepReplay: true });
+    expect(await store.updateReplay(replay().id, update, options)).toMatchObject({ title: "Updated VOD" });
+    await store.deleteReplay(replay().id);
+    expect(await store.updateReplay(replay().id, update, options)).toBeNull();
+    expect(update).toHaveBeenCalledTimes(1);
+  }));
+
   it("preserves unreadable recording data through library edits and retries it on the next read", async () => withStore(async (store, directory) => {
     const event = {
       id: "opening", platform: "atlas" as const, kind: "state" as const,

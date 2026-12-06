@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-10-10T13:15:41.613Z",
+  "generatedAt": "2026-11-27T17:46:11.983Z",
   "source": {
     "provider": "RiftCodex",
     "endpoint": "https://api.riftcodex.com/cards",
@@ -66,33 +66,52 @@
         ],
         "addedPrints": 19,
         "notes": "Compared 1481 Atlas rows, all 31 Piltover pages (1451 rows), and 1379 Riot gallery prints. Added 18 Radiance prints and Korean Ahri OGN-303A. Four previous Chinese names and five images updated to verified English, retaining old names/images as aliases. Six stamped Atlas promo images recognized under existing printed identities. Standard Seraphine uses verified Chinese 065 art because Piltover currently points its base row at 065a. Source placeholders/rune aliases/prerelease pseudo-IDs excluded."
+      },
+      {
+        "provider": "Riot Card Gallery, Rift Atlas and OpenRift",
+        "auditedAt": "2026-11-27T17:46:11.983Z",
+        "urls": [
+          "https://playriftbound.com/en-us/card-gallery/",
+          "https://play.riftatlas.com/",
+          "https://openrift.app/api/v1/catalog"
+        ],
+        "addedPrints": 22,
+        "notes": "Legend-only scan. Compared 145 English gallery legends, 167 Atlas legends and all standard-size collector codes across OpenRift languages. Collector asterisks for K/DA denote the printed edition. The Korean signed and unsigned Ahri both print 303a; the signed edition adds the separate S marker. Atlas uses the unsigned filename for the signed scan."
       }
     ],
-    "baseRegistryGeneratedAt": "2026-10-08T15:32:14.979Z",
-    "baseRegistryNote": "Preserved validated base; complete Atlas/Piltover/Riot audit supplies 2026-10-10 additions and documented English updates. No partial upstream refresh imported."
+    "baseRegistryGeneratedAt": "2026-10-10T13:15:41.613Z",
+    "baseRegistryNote": "Legend artwork audit used the packaged registry as its baseline; unrelated card records are preserved."
   },
   "stats": {
     "rawRecords": 1302,
     "uniqueSourcePrints": 1171,
-    "uniquePrints": 1445,
-    "uniqueImageHashes": 1361,
-    "localOverlayCards": 393,
+    "uniquePrints": 1467,
+    "uniqueImageHashes": 1363,
+    "localOverlayCards": 415,
     "bySet": {
       "ARC": {
         "rawRecords": 0,
         "uniquePrints": 6
       },
+      "FND": {
+        "rawRecords": 0,
+        "uniquePrints": 4
+      },
+      "KDA": {
+        "rawRecords": 0,
+        "uniquePrints": 4
+      },
       "OGN": {
         "rawRecords": 352,
-        "uniquePrints": 367
+        "uniquePrints": 369
       },
       "OGS": {
         "rawRecords": 24,
-        "uniquePrints": 24
+        "uniquePrints": 28
       },
       "RAD": {
         "rawRecords": 0,
-        "uniquePrints": 218
+        "uniquePrints": 224
       },
       "SFD": {
         "rawRecords": 288,
@@ -108,7 +127,11 @@
       },
       "VEN": {
         "rawRecords": 358,
-        "uniquePrints": 243
+        "uniquePrints": 244
+      },
+      "W26": {
+        "rawRecords": 0,
+        "uniquePrints": 1
       }
     }
   },
@@ -287,6 +310,234 @@
       "aliases": [],
       "sourceIds": [
         "piltover-archive:5ae35048-a4a8-4e80-87a5-01900da8a78c"
+      ]
+    },
+    {
+      "printId": "FND-249",
+      "basePrintId": "FND-249",
+      "setCode": "FND",
+      "collectorCode": "249",
+      "name": "Volibear, Relentless Storm",
+      "type": "Legend",
+      "supertype": "Champion",
+      "costEnergy": null,
+      "costPower": null,
+      "tags": [
+        "Volibear"
+      ],
+      "champion": "Volibear",
+      "imageUrl": "https://openrift.app/media/cards/019d6c22-291f-70e9-88f0-63ed6f8acc02-full.webp",
+      "imageHash": null,
+      "artist": null,
+      "updatedAt": "2026-11-27T17:46:11.983Z",
+      "variants": {
+        "alternateArt": false,
+        "overnumbered": false,
+        "signature": false
+      },
+      "aliases": [],
+      "sourceIds": [
+        "openrift:019d6c22-2908-7609-8794-db04626f026f"
+      ]
+    },
+    {
+      "printId": "FND-251",
+      "basePrintId": "FND-251",
+      "setCode": "FND",
+      "collectorCode": "251",
+      "name": "Jinx, Loose Cannon",
+      "type": "Legend",
+      "supertype": null,
+      "costEnergy": null,
+      "costPower": null,
+      "tags": [
+        "Jinx"
+      ],
+      "champion": "Jinx",
+      "imageUrl": "https://openrift.app/media/cards/019d6c22-3061-742e-a7c0-94ca313e8af7-full.webp",
+      "imageHash": null,
+      "artist": null,
+      "updatedAt": "2026-11-27T17:46:11.983Z",
+      "variants": {
+        "alternateArt": false,
+        "overnumbered": false,
+        "signature": false
+      },
+      "aliases": [],
+      "sourceIds": [
+        "openrift:019d6c22-302d-7219-be82-626db6a1071b"
+      ]
+    },
+    {
+      "printId": "FND-259",
+      "basePrintId": "FND-259",
+      "setCode": "FND",
+      "collectorCode": "259",
+      "name": "Yasuo, Unforgiven",
+      "type": "Legend",
+      "supertype": "Champion",
+      "costEnergy": null,
+      "costPower": null,
+      "tags": [
+        "Yasuo"
+      ],
+      "champion": "Yasuo",
+      "imageUrl": "https://openrift.app/media/cards/019d6c23-4e4e-7399-a4d1-ff619b8e9855-full.webp",
+      "imageHash": null,
+      "artist": null,
+      "updatedAt": "2026-11-27T17:46:11.983Z",
+      "variants": {
+        "alternateArt": false,
+        "overnumbered": false,
+        "signature": false
+      },
+      "aliases": [],
+      "sourceIds": [
+        "openrift:019d6c23-4e3b-7e85-8fcf-349cb520efff"
+      ]
+    },
+    {
+      "printId": "FND-265",
+      "basePrintId": "FND-265",
+      "setCode": "FND",
+      "collectorCode": "265",
+      "name": "Viktor, Herald of the Arcane",
+      "type": "Legend",
+      "supertype": null,
+      "costEnergy": null,
+      "costPower": null,
+      "tags": [
+        "Viktor"
+      ],
+      "champion": "Viktor",
+      "imageUrl": "https://openrift.app/media/cards/019d6c22-9d64-7c65-b336-1fb67d0b49ec-full.webp",
+      "imageHash": null,
+      "artist": null,
+      "updatedAt": "2026-11-27T17:46:11.983Z",
+      "variants": {
+        "alternateArt": false,
+        "overnumbered": false,
+        "signature": false
+      },
+      "aliases": [],
+      "sourceIds": [
+        "openrift:019d6c22-9d58-7068-b58d-a19f1d3799c6"
+      ]
+    },
+    {
+      "printId": "KDA-001*",
+      "basePrintId": "KDA-001",
+      "setCode": "KDA",
+      "collectorCode": "001*",
+      "name": "Ahri, Nine-Tailed Fox",
+      "type": "Legend",
+      "supertype": "Champion",
+      "costEnergy": null,
+      "costPower": null,
+      "tags": [
+        "Ahri"
+      ],
+      "champion": "Ahri",
+      "imageUrl": "https://assets.riftatlas-workers.com/riftbound/cards/original/KDA-001.webp",
+      "imageHash": null,
+      "artist": "Fortiche Production",
+      "updatedAt": "2026-11-27T17:46:11.983Z",
+      "variants": {
+        "alternateArt": false,
+        "overnumbered": false,
+        "signature": false
+      },
+      "aliases": [],
+      "sourceIds": [
+        "openrift:01a1a366-e050-7f31-9c8a-1e841d1f89be",
+        "riftatlas:KDA-001"
+      ]
+    },
+    {
+      "printId": "KDA-002*",
+      "basePrintId": "KDA-002",
+      "setCode": "KDA",
+      "collectorCode": "002*",
+      "name": "Evelynn, Agony's Embrace",
+      "type": "Legend",
+      "supertype": null,
+      "costEnergy": null,
+      "costPower": null,
+      "tags": [
+        "Evelynn"
+      ],
+      "champion": "Evelynn",
+      "imageUrl": "https://assets.riftatlas-workers.com/riftbound/cards/original/KDA-002.webp",
+      "imageHash": null,
+      "artist": "Fortiche Production",
+      "updatedAt": "2026-11-27T17:46:11.983Z",
+      "variants": {
+        "alternateArt": false,
+        "overnumbered": false,
+        "signature": false
+      },
+      "aliases": [],
+      "sourceIds": [
+        "openrift:01a1a366-e6af-77a5-99d7-fd2b6a15fb13",
+        "riftatlas:KDA-002"
+      ]
+    },
+    {
+      "printId": "KDA-003*",
+      "basePrintId": "KDA-003",
+      "setCode": "KDA",
+      "collectorCode": "003*",
+      "name": "Kai'Sa, Daughter of the Void",
+      "type": "Legend",
+      "supertype": "Champion",
+      "costEnergy": null,
+      "costPower": null,
+      "tags": [
+        "Kai'Sa"
+      ],
+      "champion": "Kai'Sa",
+      "imageUrl": "https://assets.riftatlas-workers.com/riftbound/cards/original/KDA-003.webp",
+      "imageHash": null,
+      "artist": "Fortiche Production",
+      "updatedAt": "2026-11-27T17:46:11.983Z",
+      "variants": {
+        "alternateArt": false,
+        "overnumbered": false,
+        "signature": false
+      },
+      "aliases": [],
+      "sourceIds": [
+        "openrift:01a1a366-ec59-78b2-853b-e9e880561e2a",
+        "riftatlas:KDA-003"
+      ]
+    },
+    {
+      "printId": "KDA-004*",
+      "basePrintId": "KDA-004",
+      "setCode": "KDA",
+      "collectorCode": "004*",
+      "name": "Akali, Rogue Assassin",
+      "type": "Legend",
+      "supertype": null,
+      "costEnergy": null,
+      "costPower": null,
+      "tags": [
+        "Akali"
+      ],
+      "champion": "Akali",
+      "imageUrl": "https://assets.riftatlas-workers.com/riftbound/cards/original/KDA-004.webp",
+      "imageHash": null,
+      "artist": "Fortiche Production",
+      "updatedAt": "2026-11-27T17:46:11.983Z",
+      "variants": {
+        "alternateArt": false,
+        "overnumbered": false,
+        "signature": false
+      },
+      "aliases": [],
+      "sourceIds": [
+        "openrift:01a1a366-f642-779b-abfe-eed14470cfd3",
+        "riftatlas:KDA-004"
       ]
     },
     {
@@ -8991,6 +9242,35 @@
       ]
     },
     {
+      "printId": "OGN-263A",
+      "basePrintId": "OGN-263",
+      "setCode": "OGN",
+      "collectorCode": "263A",
+      "name": "Teemo, Swift Scout",
+      "type": "Legend",
+      "supertype": null,
+      "costEnergy": null,
+      "costPower": null,
+      "tags": [
+        "Teemo"
+      ],
+      "champion": "Teemo",
+      "imageUrl": "https://assets.riftatlas-workers.com/riftbound/cards/original/OGN-263A.webp",
+      "imageHash": null,
+      "artist": "Qifeng Lin",
+      "updatedAt": "2026-11-27T17:46:11.983Z",
+      "variants": {
+        "alternateArt": true,
+        "overnumbered": false,
+        "signature": false
+      },
+      "aliases": [],
+      "sourceIds": [
+        "openrift:019d1759-a706-736f-b859-fa8c8de62c86",
+        "riftatlas:OGN-263A"
+      ]
+    },
+    {
       "printId": "OGN-264",
       "basePrintId": "OGN-264",
       "setCode": "OGN",
@@ -10285,10 +10565,41 @@
         "Ahri"
       ],
       "champion": "Ahri",
-      "imageUrl": "https://assets.riftatlas-workers.com/riftbound/cards/original/OGN-303A.webp",
+      "imageUrl": "https://openrift.app/media/cards/01a1f9ab-2475-7573-8b98-26bc291103da-full.webp",
       "imageHash": null,
       "artist": "Allen Song",
-      "updatedAt": "2026-10-10T13:15:41.613Z",
+      "updatedAt": "2026-11-27T17:46:11.983Z",
+      "variants": {
+        "alternateArt": true,
+        "overnumbered": true,
+        "signature": false
+      },
+      "aliases": [],
+      "sourceIds": [
+        "openrift:01a1f9a9-fd9a-7639-853c-1c8ca3d88d75"
+      ]
+    },
+    {
+      "printId": "OGN-303A*",
+      "basePrintId": "OGN-303",
+      "setCode": "OGN",
+      "collectorCode": "303A*",
+      "name": "Ahri, Nine-Tailed Fox",
+      "type": "Legend",
+      "supertype": null,
+      "costEnergy": null,
+      "costPower": null,
+      "tags": [
+        "Ahri"
+      ],
+      "champion": "Ahri",
+      "imageUrl": "https://openrift.app/media/cards/01a065e6-2aa7-7b46-be04-e7979c8cf6e5-full.webp",
+      "imageHash": null,
+      "imageUrlAliases": [
+        "https://assets.riftatlas-workers.com/riftbound/cards/original/OGN-303A.webp"
+      ],
+      "artist": "Allen Song",
+      "updatedAt": "2026-11-27T17:46:11.983Z",
       "variants": {
         "alternateArt": true,
         "overnumbered": true,
@@ -10296,6 +10607,7 @@
       },
       "aliases": [],
       "sourceIds": [
+        "openrift:01a065e6-2a88-72de-b2ba-029b3717a5af",
         "riftatlas:OGN-303A"
       ]
     },
@@ -11467,6 +11779,118 @@
       "aliases": [],
       "sourceIds": [
         "69bc5bd9d308c64675ca882d"
+      ]
+    },
+    {
+      "printId": "OGS-025",
+      "basePrintId": "OGS-025",
+      "setCode": "OGS",
+      "collectorCode": "025",
+      "name": "Annie, Dark Child (Starter)",
+      "type": "Legend",
+      "supertype": "Champion",
+      "costEnergy": null,
+      "costPower": null,
+      "tags": [
+        "Annie"
+      ],
+      "champion": "Annie",
+      "imageUrl": "https://openrift.app/media/cards/01a028a1-dd5c-7168-adcf-b8b63db098e3-full.webp",
+      "imageHash": null,
+      "artist": "Six More Vodka",
+      "updatedAt": "2026-11-27T17:46:11.983Z",
+      "variants": {
+        "alternateArt": false,
+        "overnumbered": true,
+        "signature": false
+      },
+      "aliases": [],
+      "sourceIds": [
+        "openrift:01a02895-54e7-797f-ba00-f1d153e39304"
+      ]
+    },
+    {
+      "printId": "OGS-026",
+      "basePrintId": "OGS-026",
+      "setCode": "OGS",
+      "collectorCode": "026",
+      "name": "Master Yi, Wuju Bladesman (Starter)",
+      "type": "Legend",
+      "supertype": "Champion",
+      "costEnergy": null,
+      "costPower": null,
+      "tags": [
+        "Master Yi"
+      ],
+      "champion": "Master Yi",
+      "imageUrl": "https://openrift.app/media/cards/01a028a2-67c4-70e8-8e17-2e269d95d6e2-full.webp",
+      "imageHash": null,
+      "artist": "Grafit Studio/Quy Ho",
+      "updatedAt": "2026-11-27T17:46:11.983Z",
+      "variants": {
+        "alternateArt": false,
+        "overnumbered": true,
+        "signature": false
+      },
+      "aliases": [],
+      "sourceIds": [
+        "openrift:01a02895-5765-7b44-a818-1d5d724ddd72"
+      ]
+    },
+    {
+      "printId": "OGS-027",
+      "basePrintId": "OGS-027",
+      "setCode": "OGS",
+      "collectorCode": "027",
+      "name": "Lux, Lady of Luminosity (Starter)",
+      "type": "Legend",
+      "supertype": "Champion",
+      "costEnergy": null,
+      "costPower": null,
+      "tags": [
+        "Lux"
+      ],
+      "champion": "Lux",
+      "imageUrl": "https://openrift.app/media/cards/01a028a2-9bf2-73aa-af65-b674bb4d91e5-full.webp",
+      "imageHash": null,
+      "artist": "Grafit Studio/Maki Planas Mata",
+      "updatedAt": "2026-11-27T17:46:11.983Z",
+      "variants": {
+        "alternateArt": false,
+        "overnumbered": true,
+        "signature": false
+      },
+      "aliases": [],
+      "sourceIds": [
+        "openrift:01a02895-5a7f-7788-8f08-0151df935c98"
+      ]
+    },
+    {
+      "printId": "OGS-028",
+      "basePrintId": "OGS-028",
+      "setCode": "OGS",
+      "collectorCode": "028",
+      "name": "Garen, Might of Demacia (Starter)",
+      "type": "Legend",
+      "supertype": "Champion",
+      "costEnergy": null,
+      "costPower": null,
+      "tags": [
+        "Garen"
+      ],
+      "champion": "Garen",
+      "imageUrl": "https://openrift.app/media/cards/01a028a2-da3b-7668-8455-369725c68786-full.webp",
+      "imageHash": null,
+      "artist": "Six More Vodka",
+      "updatedAt": "2026-11-27T17:46:11.983Z",
+      "variants": {
+        "alternateArt": false,
+        "overnumbered": true,
+        "signature": false
+      },
+      "aliases": [],
+      "sourceIds": [
+        "openrift:01a02895-5d2d-7193-962d-39b0720f1c7f"
       ]
     },
     {
@@ -16469,10 +16893,10 @@
         "Mordekaiser"
       ],
       "champion": "Mordekaiser",
-      "imageUrl": "https://cdn.piltoverarchive.com/temporary/1790861904340-69cuehy8is7.png",
-      "imageHash": null,
+      "imageUrl": "https://cmsassets.rgpub.io/sanity/images/dsfx7636/game_data_live/90ec3319518771820909592eee963d34dab037bc-744x1039.png?accountingTag=RB",
+      "imageHash": "90ec3319518771820909592eee963d34dab037bc",
       "artist": "TUTU",
-      "updatedAt": "2026-10-01T16:38:00.000Z",
+      "updatedAt": "2026-11-27T17:46:11.983Z",
       "variants": {
         "alternateArt": false,
         "overnumbered": false,
@@ -16480,15 +16904,17 @@
       },
       "aliases": [],
       "sourceIds": [
-        "piltover-archive:1f12122b-e2de-48fe-9c5b-86668e6984b8"
+        "piltover-archive:1f12122b-e2de-48fe-9c5b-86668e6984b8",
+        "openrift:01a100c3-c3f9-7db3-b111-76f5540eca3c",
+        "riot-gallery:rad-143-167",
+        "riftatlas:RAD-143"
       ],
       "imageUrlAliases": [
         "https://cdn.piltoverarchive.com/cards/RAD-143.webp",
-        "https://cmsassets.rgpub.io/sanity/images/dsfx7636/game_data_live/90ec3319518771820909592eee963d34dab037bc-744x1039.png?accountingTag=RB"
+        "https://cdn.piltoverarchive.com/temporary/1790861904340-69cuehy8is7.png",
+        "https://assets.riftatlas-workers.com/riftbound/cards/original/RAD-143.webp"
       ],
-      "imageHashAliases": [
-        "90ec3319518771820909592eee963d34dab037bc"
-      ]
+      "imageHashAliases": []
     },
     {
       "printId": "RAD-144",
@@ -16664,13 +17090,14 @@
         "Riven"
       ],
       "champion": "Riven",
-      "imageUrl": "https://cdn.piltoverarchive.com/cards/RAD-149.webp",
-      "imageHash": null,
+      "imageUrl": "https://cmsassets.rgpub.io/sanity/images/dsfx7636/game_data_live/342befcaab98642a2348bd2f6fdb92c68563b6d7-744x1039.png?accountingTag=RB",
+      "imageHash": "342befcaab98642a2348bd2f6fdb92c68563b6d7",
       "imageUrlAliases": [
-        "https://assets.riftatlas-workers.com/riftbound/cards/original/RAD-149.webp"
+        "https://assets.riftatlas-workers.com/riftbound/cards/original/RAD-149.webp",
+        "https://cdn.piltoverarchive.com/cards/RAD-149.webp"
       ],
       "artist": "Grafit Studio",
-      "updatedAt": "2026-10-10T13:15:41.613Z",
+      "updatedAt": "2026-11-27T17:46:11.983Z",
       "variants": {
         "alternateArt": false,
         "overnumbered": false,
@@ -16679,7 +17106,9 @@
       "aliases": [],
       "sourceIds": [
         "piltover-archive:08a4010d-7c99-4ed5-9829-f03b99dc8030",
-        "riftatlas:RAD-149"
+        "riftatlas:RAD-149",
+        "openrift:01a13c64-4537-7d89-9c27-d8ce3c2a1045",
+        "riot-gallery:rad-149-167"
       ]
     },
     {
@@ -17265,10 +17694,10 @@
         "Ekko"
       ],
       "champion": "Ekko",
-      "imageUrl": "https://cdn.piltoverarchive.com/temporary/1790780763402-ma5oycnmcxd.png",
-      "imageHash": null,
+      "imageUrl": "https://cmsassets.rgpub.io/sanity/images/dsfx7636/game_data_live/0a921eca1acad149fd4bcb13244e3af25feac488-744x1039.png?accountingTag=RB",
+      "imageHash": "0a921eca1acad149fd4bcb13244e3af25feac488",
       "artist": "Blaine Burgos",
-      "updatedAt": "2026-10-01T16:38:00.000Z",
+      "updatedAt": "2026-11-27T17:46:11.983Z",
       "variants": {
         "alternateArt": false,
         "overnumbered": true,
@@ -17276,15 +17705,17 @@
       },
       "aliases": [],
       "sourceIds": [
-        "piltover-archive:07464866-dbaa-45d1-835a-a0be43b2cd6b"
+        "piltover-archive:07464866-dbaa-45d1-835a-a0be43b2cd6b",
+        "openrift:01a100c3-abd4-7eb4-ace7-34b58bb2b5c4",
+        "riot-gallery:rad-168-167",
+        "riftatlas:RAD-168"
       ],
       "imageUrlAliases": [
         "https://cdn.piltoverarchive.com/cards/RAD-168.webp",
-        "https://cmsassets.rgpub.io/sanity/images/dsfx7636/game_data_live/0a921eca1acad149fd4bcb13244e3af25feac488-744x1039.png?accountingTag=RB"
+        "https://cdn.piltoverarchive.com/temporary/1790780763402-ma5oycnmcxd.png",
+        "https://assets.riftatlas-workers.com/riftbound/cards/original/RAD-168.webp"
       ],
-      "imageHashAliases": [
-        "0a921eca1acad149fd4bcb13244e3af25feac488"
-      ]
+      "imageHashAliases": []
     },
     {
       "printId": "RAD-168*",
@@ -17300,10 +17731,10 @@
         "Ekko"
       ],
       "champion": "Ekko",
-      "imageUrl": "https://cdn.piltoverarchive.com/temporary/1790780819472-em758t7h7v.png",
+      "imageUrl": "https://assets.riftatlas-workers.com/riftbound/cards/original/RAD-168S.webp",
       "imageHash": null,
       "artist": "Blaine Burgos",
-      "updatedAt": "2026-10-01T16:38:00.000Z",
+      "updatedAt": "2026-11-27T17:46:11.983Z",
       "variants": {
         "alternateArt": false,
         "overnumbered": true,
@@ -17311,7 +17742,13 @@
       },
       "aliases": [],
       "sourceIds": [
-        "piltover-archive:a3198fc6-8c8a-410e-bf6c-db5413ca5f21"
+        "piltover-archive:a3198fc6-8c8a-410e-bf6c-db5413ca5f21",
+        "openrift:01a13f3d-4aa5-7a78-8283-e058a13ef61d",
+        "riftatlas:RAD-168S"
+      ],
+      "imageUrlAliases": [
+        "https://cdn.piltoverarchive.com/temporary/1790780819472-em758t7h7v.png",
+        "https://openrift.app/media/cards/01a183cd-e851-7166-bf1d-7851b6226372-full.webp"
       ]
     },
     {
@@ -17362,10 +17799,10 @@
         "Ziggs"
       ],
       "champion": "Ziggs",
-      "imageUrl": "https://cdn.piltoverarchive.com/temporary/1790464787974-zurkq8ijt1.png",
+      "imageUrl": "https://assets.riftatlas-workers.com/riftbound/cards/original/RAD-169S.webp",
       "imageHash": null,
       "artist": "Kindlejack",
-      "updatedAt": "2026-09-30T10:00:00.000Z",
+      "updatedAt": "2026-11-27T17:46:11.983Z",
       "variants": {
         "alternateArt": false,
         "overnumbered": true,
@@ -17373,7 +17810,13 @@
       },
       "aliases": [],
       "sourceIds": [
-        "piltover-archive:a5864ad0-900f-4470-b943-dfc777e3999d"
+        "piltover-archive:a5864ad0-900f-4470-b943-dfc777e3999d",
+        "openrift:01a13f3d-4cd5-73d7-b622-a93e559ce34c",
+        "riftatlas:RAD-169S"
+      ],
+      "imageUrlAliases": [
+        "https://cdn.piltoverarchive.com/temporary/1790464787974-zurkq8ijt1.png",
+        "https://openrift.app/media/cards/01a183cd-e8c6-7da4-b9db-ac652ca32a15-full.webp"
       ]
     },
     {
@@ -17390,10 +17833,10 @@
         "Mordekaiser"
       ],
       "champion": "Mordekaiser",
-      "imageUrl": "https://cdn.piltoverarchive.com/temporary/1790861929849-r5d1gj52nae.png",
-      "imageHash": null,
+      "imageUrl": "https://cmsassets.rgpub.io/sanity/images/dsfx7636/game_data_live/57ad15a4a09ffc2038e1b8548d861eb74d46d4f7-744x1039.png?accountingTag=RB",
+      "imageHash": "57ad15a4a09ffc2038e1b8548d861eb74d46d4f7",
       "artist": "Taylor Jansen",
-      "updatedAt": "2026-10-01T16:38:00.000Z",
+      "updatedAt": "2026-11-27T17:46:11.983Z",
       "variants": {
         "alternateArt": false,
         "overnumbered": true,
@@ -17401,15 +17844,17 @@
       },
       "aliases": [],
       "sourceIds": [
-        "piltover-archive:c2d1aad0-555b-4c41-9a8b-8604c0b0758c"
+        "piltover-archive:c2d1aad0-555b-4c41-9a8b-8604c0b0758c",
+        "openrift:01a100c3-f04e-7623-b994-1f3f003e8058",
+        "riot-gallery:rad-170-167",
+        "riftatlas:RAD-170"
       ],
       "imageUrlAliases": [
         "https://cdn.piltoverarchive.com/cards/RAD-170.webp",
-        "https://cmsassets.rgpub.io/sanity/images/dsfx7636/game_data_live/57ad15a4a09ffc2038e1b8548d861eb74d46d4f7-744x1039.png?accountingTag=RB"
+        "https://cdn.piltoverarchive.com/temporary/1790861929849-r5d1gj52nae.png",
+        "https://assets.riftatlas-workers.com/riftbound/cards/original/RAD-170.webp"
       ],
-      "imageHashAliases": [
-        "57ad15a4a09ffc2038e1b8548d861eb74d46d4f7"
-      ]
+      "imageHashAliases": []
     },
     {
       "printId": "RAD-170*",
@@ -17425,10 +17870,10 @@
         "Mordekaiser"
       ],
       "champion": "Mordekaiser",
-      "imageUrl": "https://cdn.piltoverarchive.com/temporary/1790878027612-3kd4kppd5il.png",
+      "imageUrl": "https://assets.riftatlas-workers.com/riftbound/cards/original/RAD-170S.webp",
       "imageHash": null,
       "artist": "Taylor Jansen",
-      "updatedAt": "2026-10-05T11:19:14.308Z",
+      "updatedAt": "2026-11-27T17:46:11.983Z",
       "variants": {
         "alternateArt": false,
         "overnumbered": true,
@@ -17436,7 +17881,13 @@
       },
       "aliases": [],
       "sourceIds": [
-        "piltover-archive:c71a6fca-4f74-4492-b267-f1cf43bf2fac"
+        "piltover-archive:c71a6fca-4f74-4492-b267-f1cf43bf2fac",
+        "openrift:01a13f3d-4eb5-7fc1-992d-ed863ed0c530",
+        "riftatlas:RAD-170S"
+      ],
+      "imageUrlAliases": [
+        "https://cdn.piltoverarchive.com/temporary/1790878027612-3kd4kppd5il.png",
+        "https://openrift.app/media/cards/01a183cd-e959-72f4-b018-c9b55a997bdb-full.webp"
       ]
     },
     {
@@ -17485,10 +17936,10 @@
         "Orianna"
       ],
       "champion": "Orianna",
-      "imageUrl": "https://cdn.piltoverarchive.com/temporary/1790464754504-lhu47k7gb7c.png",
+      "imageUrl": "https://assets.riftatlas-workers.com/riftbound/cards/original/RAD-171S.webp",
       "imageHash": null,
       "artist": "Anh Dang",
-      "updatedAt": "2026-09-30T10:00:00.000Z",
+      "updatedAt": "2026-11-27T17:46:11.983Z",
       "variants": {
         "alternateArt": false,
         "overnumbered": true,
@@ -17496,7 +17947,13 @@
       },
       "aliases": [],
       "sourceIds": [
-        "piltover-archive:e8bd845c-e1d8-443a-9346-58935993e576"
+        "piltover-archive:e8bd845c-e1d8-443a-9346-58935993e576",
+        "openrift:01a13f3d-50aa-7e38-b0ca-abc3af9e2a1a",
+        "riftatlas:RAD-171S"
+      ],
+      "imageUrlAliases": [
+        "https://cdn.piltoverarchive.com/temporary/1790464754504-lhu47k7gb7c.png",
+        "https://openrift.app/media/cards/01a183cd-e9fc-79ff-be23-8c171083d8f4-full.webp"
       ]
     },
     {
@@ -17534,6 +17991,38 @@
       ]
     },
     {
+      "printId": "RAD-172*",
+      "basePrintId": "RAD-172",
+      "setCode": "RAD",
+      "collectorCode": "172*",
+      "name": "K'Sante, Pride of Nazumah",
+      "type": "Legend",
+      "supertype": null,
+      "costEnergy": null,
+      "costPower": null,
+      "tags": [
+        "K'Sante"
+      ],
+      "champion": "K'Sante",
+      "imageUrl": "https://openrift.app/media/cards/01a183cd-ea85-70ac-9363-ac87c7a505b3-full.webp",
+      "imageHash": null,
+      "imageUrlAliases": [
+        "https://assets.riftatlas-workers.com/riftbound/cards/original/RAD-172S.webp"
+      ],
+      "artist": "Valentine Tran",
+      "updatedAt": "2026-11-27T17:46:11.983Z",
+      "variants": {
+        "alternateArt": false,
+        "overnumbered": true,
+        "signature": true
+      },
+      "aliases": [],
+      "sourceIds": [
+        "openrift:01a13f3d-52b2-78b6-a550-e6bee92cf9b7",
+        "riftatlas:RAD-172S"
+      ]
+    },
+    {
       "printId": "RAD-173",
       "basePrintId": "RAD-173",
       "setCode": "RAD",
@@ -17547,10 +18036,10 @@
         "Riven"
       ],
       "champion": "Riven",
-      "imageUrl": "https://cdn.piltoverarchive.com/cards/RAD-173.webp",
-      "imageHash": null,
+      "imageUrl": "https://cmsassets.rgpub.io/sanity/images/dsfx7636/game_data_live/8cec0480427b3646cb48cb2e3fe3a02b629f7aeb-744x1039.png?accountingTag=RB",
+      "imageHash": "8cec0480427b3646cb48cb2e3fe3a02b629f7aeb",
       "artist": "Charles Liu",
-      "updatedAt": "2026-10-10T13:15:41.613Z",
+      "updatedAt": "2026-11-27T17:46:11.983Z",
       "variants": {
         "alternateArt": false,
         "overnumbered": true,
@@ -17559,10 +18048,45 @@
       "aliases": [],
       "sourceIds": [
         "riftatlas:RAD-173",
-        "piltover-archive:ac7db475-501b-49f4-b60f-f7a8472d575a"
+        "piltover-archive:ac7db475-501b-49f4-b60f-f7a8472d575a",
+        "openrift:01a13c64-4620-7456-b156-0c67417761d7",
+        "riot-gallery:rad-173-167"
       ],
       "imageUrlAliases": [
-        "https://assets.riftatlas-workers.com/riftbound/cards/original/RAD-173.webp"
+        "https://assets.riftatlas-workers.com/riftbound/cards/original/RAD-173.webp",
+        "https://cdn.piltoverarchive.com/cards/RAD-173.webp"
+      ]
+    },
+    {
+      "printId": "RAD-173*",
+      "basePrintId": "RAD-173",
+      "setCode": "RAD",
+      "collectorCode": "173*",
+      "name": "Riven, The Exile",
+      "type": "Legend",
+      "supertype": null,
+      "costEnergy": null,
+      "costPower": null,
+      "tags": [
+        "Riven"
+      ],
+      "champion": "Riven",
+      "imageUrl": "https://openrift.app/media/cards/01a183cd-eaee-7c99-8353-4a689bb62232-full.webp",
+      "imageHash": null,
+      "imageUrlAliases": [
+        "https://assets.riftatlas-workers.com/riftbound/cards/original/RAD-173S.webp"
+      ],
+      "artist": "Charles Liu",
+      "updatedAt": "2026-11-27T17:46:11.983Z",
+      "variants": {
+        "alternateArt": false,
+        "overnumbered": true,
+        "signature": true
+      },
+      "aliases": [],
+      "sourceIds": [
+        "openrift:01a13f3d-54be-720a-a172-8102d674d507",
+        "riftatlas:RAD-173S"
       ]
     },
     {
@@ -17611,10 +18135,10 @@
         "Seraphine"
       ],
       "champion": "Seraphine",
-      "imageUrl": "https://cdn.piltoverarchive.com/temporary/1790468073459-px7vnw6c15.png",
+      "imageUrl": "https://assets.riftatlas-workers.com/riftbound/cards/original/RAD-174S.webp",
       "imageHash": null,
       "artist": "Anna Nikonova",
-      "updatedAt": "2026-09-30T10:00:00.000Z",
+      "updatedAt": "2026-11-27T17:46:11.983Z",
       "variants": {
         "alternateArt": false,
         "overnumbered": true,
@@ -17622,7 +18146,77 @@
       },
       "aliases": [],
       "sourceIds": [
-        "piltover-archive:0e34efc2-8854-4e5c-86b9-fa61badb8056"
+        "piltover-archive:0e34efc2-8854-4e5c-86b9-fa61badb8056",
+        "openrift:01a13f3d-569f-7704-98cc-6c7d6c0b978d",
+        "riftatlas:RAD-174S"
+      ],
+      "imageUrlAliases": [
+        "https://cdn.piltoverarchive.com/temporary/1790468073459-px7vnw6c15.png",
+        "https://openrift.app/media/cards/01a183cd-eb6b-7e62-b805-1f7de96ec6ed-full.webp"
+      ]
+    },
+    {
+      "printId": "RAD-174A",
+      "basePrintId": "RAD-174",
+      "setCode": "RAD",
+      "collectorCode": "174A",
+      "name": "Seraphine, Starry-Eyed Songstress",
+      "type": "Legend",
+      "supertype": null,
+      "costEnergy": null,
+      "costPower": null,
+      "tags": [
+        "Seraphine"
+      ],
+      "champion": "Seraphine",
+      "imageUrl": "https://openrift.app/media/cards/01a1cc23-2231-7f00-807d-e2801e31fa65-full.webp",
+      "imageHash": null,
+      "imageUrlAliases": [
+        "https://assets.riftatlas-workers.com/riftbound/cards/original/RAD-174A.webp"
+      ],
+      "artist": "BlackVIII",
+      "updatedAt": "2026-11-27T17:46:11.983Z",
+      "variants": {
+        "alternateArt": true,
+        "overnumbered": true,
+        "signature": false
+      },
+      "aliases": [],
+      "sourceIds": [
+        "openrift:01a15ec9-e584-725c-bcbb-eaa44e2186a2",
+        "riftatlas:RAD-174A"
+      ]
+    },
+    {
+      "printId": "RAD-174A*",
+      "basePrintId": "RAD-174",
+      "setCode": "RAD",
+      "collectorCode": "174A*",
+      "name": "Seraphine, Starry-Eyed Songstress",
+      "type": "Legend",
+      "supertype": null,
+      "costEnergy": null,
+      "costPower": null,
+      "tags": [
+        "Seraphine"
+      ],
+      "champion": "Seraphine",
+      "imageUrl": "https://openrift.app/media/cards/01a1cc23-2dde-7d9e-8a8f-1330e593b90f-full.webp",
+      "imageHash": null,
+      "imageUrlAliases": [
+        "https://assets.riftatlas-workers.com/riftbound/cards/original/RAD-174AS.webp"
+      ],
+      "artist": "BlackVIII",
+      "updatedAt": "2026-11-27T17:46:11.983Z",
+      "variants": {
+        "alternateArt": true,
+        "overnumbered": true,
+        "signature": true
+      },
+      "aliases": [],
+      "sourceIds": [
+        "openrift:01a15ec9-e553-702c-9bf5-769b436c06aa",
+        "riftatlas:RAD-174AS"
       ]
     },
     {
@@ -17658,6 +18252,38 @@
       ]
     },
     {
+      "printId": "RAD-175*",
+      "basePrintId": "RAD-175",
+      "setCode": "RAD",
+      "collectorCode": "175*",
+      "name": "Evelynn, Agony's Embrace",
+      "type": "Legend",
+      "supertype": null,
+      "costEnergy": null,
+      "costPower": null,
+      "tags": [
+        "Evelynn"
+      ],
+      "champion": "Evelynn",
+      "imageUrl": "https://openrift.app/media/cards/01a183cd-ebd5-7ca2-bf74-f83513b27069-full.webp",
+      "imageHash": null,
+      "imageUrlAliases": [
+        "https://assets.riftatlas-workers.com/riftbound/cards/original/RAD-175S.webp"
+      ],
+      "artist": "Suzaki",
+      "updatedAt": "2026-11-27T17:46:11.983Z",
+      "variants": {
+        "alternateArt": false,
+        "overnumbered": true,
+        "signature": true
+      },
+      "aliases": [],
+      "sourceIds": [
+        "openrift:01a13f3d-58de-7ad1-aef9-9e400026ad8e",
+        "riftatlas:RAD-175S"
+      ]
+    },
+    {
       "printId": "RAD-176",
       "basePrintId": "RAD-176",
       "setCode": "RAD",
@@ -17687,6 +18313,38 @@
       ],
       "imageUrlAliases": [
         "https://cdn.piltoverarchive.com/cards/RAD-176.webp"
+      ]
+    },
+    {
+      "printId": "RAD-176*",
+      "basePrintId": "RAD-176",
+      "setCode": "RAD",
+      "collectorCode": "176*",
+      "name": "Jarvan IV, Exemplar of Demacia",
+      "type": "Legend",
+      "supertype": null,
+      "costEnergy": null,
+      "costPower": null,
+      "tags": [
+        "Jarvan IV"
+      ],
+      "champion": "Jarvan IV",
+      "imageUrl": "https://openrift.app/media/cards/01a16fa3-8ada-74e2-9ed5-bcbc4919b30f-full.webp",
+      "imageHash": null,
+      "imageUrlAliases": [
+        "https://assets.riftatlas-workers.com/riftbound/cards/original/RAD-176S.webp"
+      ],
+      "artist": "Herman Ng",
+      "updatedAt": "2026-11-27T17:46:11.983Z",
+      "variants": {
+        "alternateArt": false,
+        "overnumbered": true,
+        "signature": true
+      },
+      "aliases": [],
+      "sourceIds": [
+        "openrift:01a13f3d-5aff-735d-869b-b534aa688305",
+        "riftatlas:RAD-176S"
       ]
     },
     {
@@ -39930,6 +40588,35 @@
       ]
     },
     {
+      "printId": "VEN-139A",
+      "basePrintId": "VEN-139",
+      "setCode": "VEN",
+      "collectorCode": "139A",
+      "name": "Akali, Rogue Assassin",
+      "type": "Legend",
+      "supertype": null,
+      "costEnergy": null,
+      "costPower": null,
+      "tags": [
+        "Akali"
+      ],
+      "champion": "Akali",
+      "imageUrl": "https://assets.riftatlas-workers.com/riftbound/cards/original/VEN-139AP.webp",
+      "imageHash": null,
+      "artist": "Luscima Studio, Allen Song",
+      "updatedAt": "2026-11-27T17:46:11.983Z",
+      "variants": {
+        "alternateArt": true,
+        "overnumbered": false,
+        "signature": false
+      },
+      "aliases": [],
+      "sourceIds": [
+        "openrift:019ffa4f-93a7-712b-a9a0-b97539f7b87e",
+        "riftatlas:VEN-139AP"
+      ]
+    },
+    {
       "printId": "VEN-140",
       "basePrintId": "VEN-140",
       "setCode": "VEN",
@@ -42459,6 +43146,34 @@
       "aliases": [],
       "sourceIds": [
         "piltover-archive:ac3d9184-4c1f-4267-96dc-619cccaa8d45"
+      ]
+    },
+    {
+      "printId": "W26-001",
+      "basePrintId": "W26-001",
+      "setCode": "W26",
+      "collectorCode": "001",
+      "name": "Yasuo, Unforgiven",
+      "type": "Legend",
+      "supertype": "Champion",
+      "costEnergy": null,
+      "costPower": null,
+      "tags": [
+        "Yasuo"
+      ],
+      "champion": "Yasuo",
+      "imageUrl": "https://openrift.app/media/cards/01a1cb9c-9495-72bf-835d-3b0841032735-full.webp",
+      "imageHash": null,
+      "artist": "Envar Studio",
+      "updatedAt": "2026-11-27T17:46:11.983Z",
+      "variants": {
+        "alternateArt": true,
+        "overnumbered": false,
+        "signature": false
+      },
+      "aliases": [],
+      "sourceIds": [
+        "openrift:01a1cb9c-9003-77d0-8df4-41d5cb38d571"
       ]
     }
   ],

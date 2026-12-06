@@ -1,3 +1,5 @@
+import { deckSourceUrlKey } from "./deckImport.js";
+
 export const LAB_TRAINING_HANDOFF_STORAGE_KEY = "riftlite.ui.lab-training-handoff:v1" as const;
 export const LAB_TRAINING_HANDOFF_VERSION = 1 as const;
 export const LAB_TRAINING_HANDOFF_MAX_AGE_MS = 30 * 60 * 1_000;
@@ -158,7 +160,7 @@ export function consumeLabTrainingHandoff(
 }
 
 /**
- * Resolves a saved deck without guessing: durable key first, then exact URL,
+ * Resolves a saved deck without guessing: durable key first, then source URL,
  * then a unique title + player-Legend pair.
  */
 export function resolveLabTrainingDeckId(
@@ -170,9 +172,9 @@ export function resolveLabTrainingDeckId(
     const keyed = decks.filter((deck) => [deck.id, deck.sourceKey].some((value) => normalized(value ?? "") === sourceKey));
     if (keyed.length === 1) return keyed[0].id;
   }
-  const sourceUrl = cleanText(match.deckSourceUrl ?? "", 2_000);
+  const sourceUrl = deckSourceUrlKey(cleanText(match.deckSourceUrl ?? "", 2_000));
   if (sourceUrl) {
-    const byUrl = decks.filter((deck) => cleanText(deck.sourceUrl ?? "", 2_000) === sourceUrl);
+    const byUrl = decks.filter((deck) => deckSourceUrlKey(cleanText(deck.sourceUrl ?? "", 2_000)) === sourceUrl);
     if (byUrl.length === 1) return byUrl[0].id;
   }
   const deckName = normalized(match.deckName ?? "");

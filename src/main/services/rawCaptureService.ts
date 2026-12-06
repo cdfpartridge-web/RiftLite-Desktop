@@ -29,10 +29,12 @@ import type {
   WebReplayUploadQueueItem
 } from "../../shared/types.js";
 import { canonicalLegendName } from "../../shared/legendNames.js";
+import { piltoverDeckId, piltoverDeckUrl } from "../../shared/piltoverDeckUrl.js";
 import { hasVerifiedRiftLiteAccount } from "../../shared/accountIdentity.js";
-import { isAtlasConnectionOrLobbyCapture } from "../../shared/atlasCaptureRecovery.js";
+import { isAtlasConnectionOrLobbyCapture, isAtlasConnectionOrLobbySession } from "../../shared/atlasCaptureRecovery.js";
+import { webReplayActivityItemVisible } from "../../shared/webReplayActivity.js";
 import type { RiftLiteStore } from "./store.js";
-import { normalizeAtlasMatchHistory, type AtlasMatchHistory } from "../../shared/atlasHistory.js";
+import { normalizeAtlasHistoryMarkers, normalizeAtlasMatchHistory, type AtlasMatchHistory, type AtlasHistoryMarker } from "../../shared/atlasHistory.js";
 import { isDiscardedRawCapturePresence, mergeRawCaptureLoss, normalizedRawCaptureLoss, type RawCaptureLoss, type RawCaptureIngressLoss } from "../../shared/rawCaptureLoss.js";
 
 const gzipAsync = promisify(gzip);
@@ -514,6 +516,7 @@ export type ReplayUpdatedHandler = (replay: ReplayRecord) => Promise<void> | voi
 
 export type RawCaptureFinishIdentity = {
   platform?: GamePlatform;
+  atlasHistoryMarkers?: AtlasHistoryMarker[];
   captureSessionId?: string;
   roomCode?: string;
   roomCodes?: string[];
@@ -550,7 +553,10 @@ export type AutomaticAtlasPostgameCapture = {
 };
 
 type RawCaptureReplayIdentity = {
+  localMatchId?: string;
+  localReplayId?: string;
   captureSessionIds: string[];
+  playedMarkers: AtlasHistoryMarker[] | null;
   roomCodes: string[];
   seriesIds: string[];
   matchIds: string[];
@@ -627,7 +633,6 @@ const RIFTLITE_REPLAY_ORIGIN = "https://www.riftlite.com";
 const RIFTLITE_REPLAY_V2_INIT_ENDPOINT = `${RIFTLITE_REPLAY_ORIGIN}/api/v2/replays/init`;
 const RIFTLITE_REPLAY_V2_MAX_GZIP_BYTES = 4 * 1024 * 1024;
 const RIFTLITE_REPLAY_V2_MAX_EXPANDED_BYTES = 32 * 1024 * 1024;
-const PILTOVER_DECK_PATH_RE = /^\/decks\/view\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/i;
 const RAW_CAPTURE_INDEX_SUFFIX = ".riftlite-index.json";
 const ATLAS_POSTGAME_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 const RAW_CAPTURE_JOURNAL_SUFFIX = ".riftlite-active.jsonl";
@@ -911,7 +916,7 @@ export class RawCaptureService {
       this.sessions.size >= RAW_CAPTURE_MAX_ACTIVE_SESSIONS &&
       this.frameNeedsNewSession(details, socketId, requestUrl)
     ) {
-      await this.retainOldestCompletedSession(settings, ts);
+      await this.freeCaptureSlot(settings, ts);
     }
     const webReplayAutoUploadAccountUid = riftLiteWebReplayAutoUploadAccountUid(settings);
     const discordShareHubIds = riftLiteWebReplayDiscordShareHubIds(settings);
@@ -927,6 +932,7 @@ export class RawCaptureService {
       webReplayDiscordShareAccountUid,
       discordShareHubIds
     );
+    if (!session) return;
     await this.associateIngressLoss(session, details, requestUrl, socketId, ts, settings);
     if (session.capped) {
       return;
@@ -1011,7 +1017,7 @@ export class RawCaptureService {
     webReplayAutoUploadAccountUid: string,
     webReplayDiscordShareAccountUid: string,
     webReplayDiscordShareHubIds: string[]
-  ): ActiveRawCaptureSession {
+  ): ActiveRawCaptureSession | null {
     const routedSessionId = rawCaptureTransportKeys(requestUrl, socketId)
       .map((key) => this.sessionIdByTransport.get(key))
       .find(Boolean);
@@ -1049,6 +1055,13 @@ export class RawCaptureService {
       session = routedSession;
     }
     if (!session) {
+      if (this.sessions.size >= RAW_CAPTURE_MAX_ACTIVE_SESSIONS) {
+        // A new search or conflicting identity ended this transport's old
+        // route. Later unlabelled packets cannot safely go to the old game.
+        for (const key of rawCaptureTransportKeys(requestUrl, socketId)) this.sessionIdByTransport.delete(key);
+        this.lastAssociationError = "All Atlas recording slots are in use. RiftLite could not start another recording.";
+        return null;
+      }
       session = this.createSession(
         requestUrl,
         ts,
@@ -1129,7 +1142,6 @@ export class RawCaptureService {
     webReplayDiscordShareAccountUid: string,
     webReplayDiscordShareHubIds: string[]
   ): ActiveRawCaptureSession {
-    const atCapacity = this.sessions.size >= RAW_CAPTURE_MAX_ACTIVE_SESSIONS;
     const session: ActiveRawCaptureSession = {
       captureSessionId: randomUUID(),
       platform: "atlas",
@@ -1140,7 +1152,7 @@ export class RawCaptureService {
       diagnostics: [],
       nextSeq: 0,
       byteSize: 0,
-      capped: atCapacity,
+      capped: false,
       firstSeenAt: ts,
       lastSeenAt: ts,
       roomCode: "",
@@ -1164,13 +1176,9 @@ export class RawCaptureService {
       droppedCount: 0,
       droppedBytes: 0,
       lastFrameType: "",
-      lastError: atCapacity
-        ? "Raw capture session limit reached. RiftLite ignored additional replay sessions."
-        : ""
+      lastError: ""
     };
-    if (!atCapacity) {
-      this.sessions.set(session.captureSessionId, session);
-    }
+    this.sessions.set(session.captureSessionId, session);
     return session;
   }
 
@@ -1225,6 +1233,21 @@ export class RawCaptureService {
       return false;
     }
     return !routedSession || hasRawCaptureIdentityConflict(routedSession, details);
+  }
+
+  private async freeCaptureSlot(settings: UserSettings, now: number): Promise<void> {
+    // A busy evening can fill every slot with Atlas handshakes before the
+    // six-hour idle sweep. Reuse the oldest connection-only slot first.
+    const lobby = [...this.sessions.values()]
+      .filter(session => !session.captureLoss && !session.capped && !this.finalizingSessionIds.has(session.captureSessionId))
+      .sort((left, right) => left.lastSeenAt - right.lastSeenAt)
+      .find(session => isAtlasConnectionOrLobbySession(session, session.frames));
+    if (lobby) {
+      this.forgetSessionInMemory(lobby.captureSessionId);
+      await this.discardSessionJournal(lobby.captureSessionId);
+      return;
+    }
+    await this.retainOldestCompletedSession(settings, now);
   }
 
   private async retainOldestCompletedSession(settings: UserSettings, now: number): Promise<boolean> {
@@ -1403,11 +1426,15 @@ export class RawCaptureService {
       ? rawCaptureReplayIdentity(replay, explicitIdentity)
       : rawCaptureFinishIdentityValues(explicitIdentity);
     const persistedTemporalWindow = rawCaptureTemporalWindow(explicitIdentity, replay);
-    const temporalWindow = rawCaptureFinishHasRemoteIdentity(explicitIdentity, replay)
+    const temporalWindow = !identity.playedMarkers?.length && rawCaptureFinishHasRemoteIdentity(explicitIdentity, replay)
       ? null
       : persistedTemporalWindow;
-    const session = this.findSessionForIdentity(identity, temporalWindow);
-    let manifest: PersistedRawCaptureManifest | null = null;
+    const timeOnly = temporalWindow && identity.playedMarkers?.length === 0;
+    const selection = timeOnly
+      ? await this.findCaptureByTimeWindow(identity, temporalWindow, settings)
+      : { session: this.findSessionForIdentity(identity, temporalWindow), manifest: null };
+    const session = selection.session;
+    let manifest = selection.manifest;
     if (session?.frames.length) {
       this.lastAssociationError = "";
       session.matchId = explicitIdentity.matchId || session.matchId;
@@ -1428,11 +1455,12 @@ export class RawCaptureService {
       } finally {
         this.finalizingSessionIds.delete(session.captureSessionId);
       }
-    } else {
+    } else if (!timeOnly) {
       manifest = await this.findPersistedCapture(identity, settings, persistedTemporalWindow);
     }
     if (!manifest) {
-      this.lastAssociationError = "Raw capture was not attached because no unique active session matched the replay identity and time window.";
+      const gameTitle = truncateForUi((replay?.title || explicitIdentity.title || "this game").trim(), 100);
+      this.lastAssociationError = `RiftLite couldn’t identify a single Atlas recording for ${gameTitle || "this game"}. Any available recordings have been kept.`;
       return replay ?? null;
     }
     this.lastAssociationError = "";
@@ -1448,6 +1476,17 @@ export class RawCaptureService {
     settings: UserSettings
   ): Promise<ReplayRecord | null> {
     let manifest = await readRawCaptureManifest(initialManifest.indexPath) ?? initialManifest;
+    // Another finalisation may have claimed this recovered source while we
+    // waited for its lock. A shared Atlas room cannot override a local parent.
+    const expectedMatchId = replay?.matchId || explicitIdentity.localMatchId;
+    const expectedReplayId = replay?.id || explicitIdentity.localReplayId;
+    const boundMatchId = manifest.localMatchId || manifest.identity.localMatchId;
+    const boundReplayId = manifest.localReplayId || manifest.identity.localReplayId;
+    if ((boundMatchId && expectedMatchId && !identityEquals(boundMatchId, expectedMatchId)) ||
+        (boundReplayId && expectedReplayId && !identityEquals(boundReplayId, expectedReplayId))) {
+      this.lastAssociationError = "This Web Replay capture already belongs to another local game.";
+      return replay ?? null;
+    }
     const projectedMatch = explicitIdentity.match ?? rawCaptureMatchSummaryFromDraft(replay?.matchSnapshot);
     const match = manifest.match ?? (
       manifest.metadata.uploadStatus === "uploaded" ? undefined : projectedMatch
@@ -1471,21 +1510,21 @@ export class RawCaptureService {
       };
     }
 
-    if (replay) {
+    if (replay || (expectedMatchId && isParentlessRecoveredManifest(manifest))) {
       const persistedIdentity = rawCapturePersistedFinishIdentity(explicitIdentity);
       manifest = {
         ...manifest,
         updatedAt: new Date().toISOString(),
-        requiresLocalReplayParent: true,
-        localReplayId: replay.id,
-        localMatchId: replay.matchId,
-        title: replay.title,
+        requiresLocalReplayParent: Boolean(replay),
+        localReplayId: expectedReplayId,
+        localMatchId: expectedMatchId,
+        title: replay?.title || explicitIdentity.title || manifest.title,
         identity: {
           ...manifest.identity,
           ...persistedIdentity,
-          localReplayId: replay.id,
-          localMatchId: replay.matchId,
-          title: replay.title
+          localReplayId: expectedReplayId,
+          localMatchId: expectedMatchId,
+          title: replay?.title || explicitIdentity.title || manifest.title
         }
       };
       await writeRawCaptureManifest(manifest);
@@ -1503,8 +1542,10 @@ export class RawCaptureService {
     ) {
       let uploadedAnything = false;
       if (saved && legacyAutoUploadEnabled && settings.rawCapture.apiKey.trim()) {
+        const replayId = saved.id;
         try {
-          saved = await this.uploadRawCapture(saved.id, this.automaticCheckpoint) ?? saved;
+          // The finaliser already holds this capture's delivery lock.
+          saved = await replayDeliveryCheckpoint.run(this.automaticCheckpoint, () => this.uploadLegacyRawCapture(replayId, true)) ?? saved;
         } catch (error) {
           if (error instanceof GameplayMaintenanceDeferredError) return saved;
           throw error;
@@ -1761,11 +1802,14 @@ export class RawCaptureService {
     return "pending";
   }
 
-  async uploadRawCapture(replayId: string, checkpoint?: () => void): Promise<ReplayRecord | null> {
-    return replayDeliveryCheckpoint.run(checkpoint, () => this.uploadLegacyRawCapture(replayId));
+  async uploadRawCapture(replayId: string, checkpoint?: () => void, automatic = false): Promise<ReplayRecord | null> {
+    const replay = await this.loadReplay(replayId);
+    if (!replay?.rawCapture?.localPath) return replay;
+    const upload = () => replayDeliveryCheckpoint.run(checkpoint, () => this.uploadLegacyRawCapture(replayId, automatic));
+    return replay.rawCapture.captureSessionId ? this.withCaptureTask(replay.rawCapture.captureSessionId, upload) : upload();
   }
 
-  private async uploadLegacyRawCapture(replayId: string): Promise<ReplayRecord | null> {
+  private async uploadLegacyRawCapture(replayId: string, automatic: boolean): Promise<ReplayRecord | null> {
     // Legacy third-party RiftReplay API-key upload. First-party Replay V2 uses
     // uploadRawCaptureToRiftLite and never sends its Firebase token here.
     checkpointReplayDelivery();
@@ -1775,6 +1819,7 @@ export class RawCaptureService {
     if (!replay?.rawCapture?.localPath) {
       return replay ?? null;
     }
+    if (automatic && replay.rawCapture.uploadQueueRemoval) return replay;
     if (replay.platform !== "atlas") {
       return this.saveUploadFailure(replay, "Legacy RiftReplay upload is available for Atlas captures only.", "disabled");
     }
@@ -1912,10 +1957,7 @@ export class RawCaptureService {
     const atlas = buildWebReplayUploadLaneDiagnostics("atlas", settings, records);
     const tcga = buildWebReplayUploadLaneDiagnostics("tcga", settings, records);
     const recentFailures = webReplayUploadFailureDiagnostics(records);
-    const queue = buildWebReplayUploadQueue(records).map((item) => ({
-      ...item,
-      operationInProgress: this.captureTaskTails.has(item.captureSessionId)
-    }));
+    const queue = buildWebReplayUploadQueue(records, (id) => this.captureTaskTails.has(id));
     const latestReadyReplayUrl = records
       .filter((entry) => entry.metadata.processingStatus === "ready" && isRiftLiteReplayV2Url(entry.metadata.uploadUrl))
       .sort((left, right) =>
@@ -2061,7 +2103,7 @@ export class RawCaptureService {
 
   async removeWebReplayUploadFromQueue(captureSessionId: string): Promise<void> {
     const normalizedCaptureSessionId = normalizeDiagnosticCaptureSessionId(captureSessionId);
-    await this.withCaptureTask(normalizedCaptureSessionId, async () => {
+    await this.withIdleCaptureTask(normalizedCaptureSessionId, async () => {
       const settings = await this.store.getSettings();
       const matchingReplays = (await this.store.getReplays()).filter((replay) => (
         replay.rawCapture?.captureSessionId === normalizedCaptureSessionId
@@ -2127,7 +2169,7 @@ export class RawCaptureService {
 
   async stopWebReplayDiscordRetries(captureSessionId: string): Promise<void> {
     const normalizedCaptureSessionId = normalizeDiagnosticCaptureSessionId(captureSessionId);
-    await this.withCaptureTask(normalizedCaptureSessionId, async () => {
+    await this.withIdleCaptureTask(normalizedCaptureSessionId, async () => {
       const settings = await this.store.getSettings();
       const replays = (await this.store.getReplays()).filter((replay) => (
         replay.rawCapture?.captureSessionId === normalizedCaptureSessionId
@@ -2156,6 +2198,11 @@ export class RawCaptureService {
       if (!metadata.some((value) => value.processingStatus === "ready" && value.uploadId && isRiftLiteReplayV2Url(value.uploadUrl))) {
         throw new Error("Stopping Discord retries is available after the Web Replay is ready online.");
       }
+      if (!metadata.some((value) => value.discordResultReviewRequired || rawCaptureDiscordBlockedReason(value)
+        || ["pending", "partial", "failed"].includes(value.discordShareStatus || ""))) {
+        if (metadata.every((value) => value.discordShareStoppedAt && !value.webReplayDiscordShareEligible)) return;
+        throw new Error("This Web Replay no longer has a Discord delivery to stop.");
+      }
       const stoppedAt = new Date().toISOString();
       const stop = (value: RawCaptureReplayMetadata): RawCaptureReplayMetadata => ({
         ...value,
@@ -2172,7 +2219,7 @@ export class RawCaptureService {
         await writeRawCaptureManifest({ ...manifest, updatedAt: stoppedAt, metadata: stop(manifest.metadata) });
       }
       for (const replay of replays) {
-        await this.saveReplayRawCapture(replay, stop(replay.rawCapture!));
+        await this.saveReplayRawCapture(replay, stop(replay.rawCapture!), { notifyPublished: false });
       }
     });
   }
@@ -2202,6 +2249,7 @@ export class RawCaptureService {
     const pending = replays
       .filter((replay) => replay.platform === "atlas" || replay.platform === "tcga")
       .filter((replay) => replay.rawCapture?.localPath)
+      .filter((replay) => !replay.rawCapture?.uploadQueueRemoval)
       .filter((replay) => {
         const status = replay.rawCapture?.uploadStatus || "not-uploaded";
         const hasRiftLiteUpload = isRiftLiteReplayV2Url(replay.rawCapture?.uploadUrl);
@@ -2245,7 +2293,7 @@ export class RawCaptureService {
         replay.rawCapture &&
         ["not-uploaded", "failed", "disabled"].includes(replay.rawCapture.uploadStatus)
       ) {
-        saved = await this.uploadRawCapture(replay.id, forceRetry ? undefined : checkpoint ?? this.automaticCheckpoint);
+        saved = await this.uploadRawCapture(replay.id, forceRetry ? undefined : checkpoint ?? this.automaticCheckpoint, true);
       }
       if (
         canUploadRiftLite &&
@@ -2284,7 +2332,8 @@ export class RawCaptureService {
           rawCaptureRemoteStatusCheckReady(manifest.metadata) ||
           rawCaptureStaleProcessingReady(manifest.metadata, forceRetry) ||
           rawCaptureReadyVisibilityNeedsReconciliation(manifest.metadata) ||
-          (rawCaptureDiscordShareNeedsRetry(manifest.metadata, settings, forceRetry, reviewedResults.get(manifest.localMatchId || manifest.identity.localMatchId || "")) &&
+          (!isParentlessRecoveredManifest(manifest) &&
+            rawCaptureDiscordShareNeedsRetry(manifest.metadata, settings, forceRetry, reviewedResults.get(manifest.localMatchId || manifest.identity.localMatchId || "")) &&
             (!manifest.metadata.discordResultReviewRequired || reviewedResults.has(manifest.localMatchId || manifest.identity.localMatchId || "")))
         ))
         .sort((a, b) => {
@@ -2559,6 +2608,9 @@ export class RawCaptureService {
     if (options.automatic && !settings.rawCapture.enabled) {
       throw new Error("Raw replay capture is disabled.");
     }
+    if (options.automatic && replay.rawCapture.uploadQueueRemoval) {
+      throw new Error("This capture was removed from automatic upload.");
+    }
     visibility = normalizeRawCaptureVisibility(visibility);
     const manifest = await this.manifestForReplay(replay, settings);
     let uploaded: PersistedRawCaptureManifest;
@@ -2649,12 +2701,51 @@ export class RawCaptureService {
     };
   }
 
+  private async findCaptureByTimeWindow(
+    identity: RawCaptureReplayIdentity,
+    window: RawCaptureTemporalWindow,
+    settings: UserSettings
+  ): Promise<{ session: ActiveRawCaptureSession | null; manifest: PersistedRawCaptureManifest | null }> {
+    const manifests = (await readRawCaptureManifests(settings)).filter(manifest =>
+      manifest.platform === "atlas" && rawCapturePersistedCandidateFitsContext(manifest, identity, null));
+    const bound = manifests.filter(manifest => manifest.localMatchId || manifest.identity.localMatchId ||
+      manifest.localReplayId || manifest.identity.localReplayId);
+    if (bound.length) return { session: null, manifest: bound.length === 1 ? bound[0] : null };
+
+    // A restart or idle retention can move a game to disk before its review
+    // arrives. Count both stores together so a second overlapping game blocks
+    // the fallback even when one source is still in memory.
+    const saved = manifests.filter(manifest => isParentlessRecoveredManifest(manifest) &&
+      manifest.recoveryDisposition !== "local-diagnostic" && rawCaptureManifestFitsTemporalWindow(manifest, window));
+    const active = [...this.sessions.values()].filter(session =>
+      rawCaptureSessionFitsTemporalWindow(session, window) && !isAtlasConnectionOrLobbySession(session, session.frames));
+    if (saved.length + active.length !== 1) return { session: null, manifest: null };
+    if (saved.length) {
+      // Time alone cannot identify a late fragment, an unclassified recovery,
+      // or a match with only one timestamp. Keep those sources unassociated.
+      const candidate = saved[0];
+      const firstSeenAt = rawCaptureTimestamp(candidate.metadata.firstSeenAt);
+      const coversStart = firstSeenAt !== null && firstSeenAt <= window.startedAt + RAW_CAPTURE_TEMPORAL_MAX_END_GAP_MS;
+      const fits = candidate.recoveryDisposition === "replay" && window.completedAt > window.startedAt && coversStart;
+      return { session: null, manifest: fits ? candidate : null };
+    }
+    const session = active[0];
+    return { session: this.finalizingSessionIds.has(session.captureSessionId) ? null : session, manifest: null };
+  }
+
   private findSessionForIdentity(
     identity: RawCaptureReplayIdentity,
     temporalWindow: RawCaptureTemporalWindow | null = null
   ): ActiveRawCaptureSession | null {
-    const sessions = Array.from(this.sessions.values())
-      .filter((session) => !this.finalizingSessionIds.has(session.captureSessionId));
+    const { playedMarkers } = identity;
+    if (!playedMarkers) return null;
+    const sessions = Array.from(this.sessions.values()).filter(session => {
+      if (this.finalizingSessionIds.has(session.captureSessionId)) return false;
+      if ((playedMarkers.length || identity.roomCodes.length > 1) && isAtlasConnectionOrLobbySession(session, session.frames)) return false;
+      return !playedMarkers.length || rawCaptureMatchesPlayedMarkers(
+        playedMarkers, [session.roomCode, ...session.roomCodes], session.firstSeenAt, session.lastSeenAt, temporalWindow
+      );
+    });
     const findUnique = (predicate: (session: ActiveRawCaptureSession) => boolean) => (
       uniqueRawCaptureSession(sessions.filter(predicate))
     );
@@ -2667,6 +2758,10 @@ export class RawCaptureService {
     if (captureSession) {
       return captureSession;
     }
+    // After the board closes, a manual review can contain observations from a
+    // new lobby (with its own series ID). The recorded game starts identify
+    // the played rooms; an overlapping source must cover all of those starts.
+    if (playedMarkers.length) return uniqueRawCaptureSession(sessions);
     for (const [values, select] of [
       [identity.seriesIds, (session: ActiveRawCaptureSession) => session.seriesId],
       [identity.matchIds, (session: ActiveRawCaptureSession) => [session.matchId, ...session.matchIds]],
@@ -2681,21 +2776,11 @@ export class RawCaptureService {
         return matched;
       }
     }
-    const roomSession = findUnique((session) => identity.roomCodes.some((roomCode) => (
+    const roomMatches = sessions.filter((session) => identity.roomCodes.some((roomCode) => (
       identityEquals(session.roomCode, roomCode) ||
       session.roomCodes.some((knownRoomCode) => identityEquals(knownRoomCode, roomCode))
     )));
-    if (roomSession || !temporalWindow) {
-      return roomSession;
-    }
-    const temporalSession = uniqueRawCaptureSession(
-      sessions.filter((session) => rawCaptureSessionFitsTemporalWindow(session, temporalWindow))
-    );
-    // The replay/end evidence can legitimately omit every Atlas identifier even
-    // when the WebSocket session learned a room code. A single session inside
-    // the strict match window is safe to associate; multiple candidates remain
-    // deliberately ambiguous and are never guessed.
-    return temporalSession;
+    return uniqueRawCaptureRoomMatch(roomMatches, session => isAtlasConnectionOrLobbySession(session, session.frames));
   }
 
   private async persistSession(
@@ -2768,7 +2853,7 @@ export class RawCaptureService {
       webReplayDiscordShareHubIds: webReplayDiscordShareEligible
         ? webReplayDiscordShareHubIds
         : undefined,
-      discordShareStatus: webReplayDiscordShareEligible ? "pending" : undefined
+      discordShareStatus: webReplayDiscordShareEligible && (replay?.matchId || explicitIdentity.localMatchId) ? "pending" : undefined
     };
     const indexPath = `${localPath}${RAW_CAPTURE_INDEX_SUFFIX}`;
     const persistedIdentity = rawCapturePersistedFinishIdentity(explicitIdentity);
@@ -2820,29 +2905,37 @@ export class RawCaptureService {
       const matches = manifests.filter(predicate);
       return matches.length === 1 ? matches[0] : null;
     };
-    const byCapture = findUnique((manifest) => identity.captureSessionIds.some((value) => (
-      identityEquals(value, manifest.metadata.captureSessionId) ||
-      identityEquals(value, manifest.identity.captureSessionId || "")
-    )));
-    if (byCapture) {
-      return byCapture;
-    }
-    const byLocalMatch = findUnique((manifest) => identity.matchIds.some((value) => (
-      identityEquals(value, manifest.localMatchId || manifest.identity.localMatchId || "")
-    )));
-    if (byLocalMatch) {
-      return byLocalMatch;
-    }
-    const byLocalReplay = findUnique((manifest) => identity.replayIds.some((value) => (
-      identityEquals(value, manifest.localReplayId || manifest.identity.localReplayId || "")
-    )));
-    if (byLocalReplay) {
-      return byLocalReplay;
-    }
+    const belongsToReplay = (manifest: PersistedRawCaptureManifest) => manifest.platform === "atlas" &&
+      rawCapturePersistedCandidateFitsContext(manifest, identity, null);
+    const bound = findUnique(manifest => belongsToReplay(manifest) && Boolean(manifest.localMatchId || manifest.identity.localMatchId ||
+      manifest.localReplayId || manifest.identity.localReplayId));
+    if (bound) return bound;
 
     const weakCandidate = (manifest: PersistedRawCaptureManifest): boolean => (
+      manifest.platform === "atlas" && !(identity.roomCodes.length > 1 && manifest.recoveryDisposition === "local-diagnostic") &&
       rawCapturePersistedCandidateFitsContext(manifest, identity, temporalWindow)
     );
+    const capturedRooms = (manifest: PersistedRawCaptureManifest) => [
+      manifest.metadata.roomCode || manifest.identity.roomCode,
+      ...(manifest.metadata.roomCodes ?? manifest.identity.roomCodes ?? [])
+    ];
+    const { playedMarkers } = identity;
+    if (!playedMarkers) return null;
+    const matchesPlayedGames = (manifest: PersistedRawCaptureManifest) => !playedMarkers.length || (
+      manifest.recoveryDisposition !== "local-diagnostic" && rawCaptureMatchesPlayedMarkers(
+        playedMarkers, capturedRooms(manifest),
+        rawCaptureTimestamp(manifest.metadata.firstSeenAt ?? manifest.identity.capturedAt),
+        rawCaptureTimestamp(manifest.metadata.lastSeenAt ?? manifest.identity.completedAt), temporalWindow
+      )
+    );
+    const byCapture = findUnique(manifest => belongsToReplay(manifest) && matchesPlayedGames(manifest) &&
+      !(identity.roomCodes.length > 1 && manifest.recoveryDisposition === "local-diagnostic") &&
+      identity.captureSessionIds.some(value => identityEquals(value, manifest.metadata.captureSessionId) ||
+        identityEquals(value, manifest.identity.captureSessionId || "")));
+    if (byCapture) return byCapture;
+    if (playedMarkers.length) {
+      return findUnique(manifest => belongsToReplay(manifest) && matchesPlayedGames(manifest));
+    }
     const bySeries = findUnique((manifest) => weakCandidate(manifest) && identity.seriesIds.some((value) => (
       identityEquals(value, manifest.identity.seriesId || manifest.metadata.seriesId || "")
     )));
@@ -2863,10 +2956,9 @@ export class RawCaptureService {
     if (byReplay) {
       return byReplay;
     }
-    return findUnique((manifest) => weakCandidate(manifest) && identity.roomCodes.some((value) => (
-      identityEquals(value, manifest.identity.roomCode || manifest.metadata.roomCode || "") ||
-      (manifest.identity.roomCodes ?? manifest.metadata.roomCodes ?? []).some((roomCode) => identityEquals(value, roomCode))
-    )));
+    const roomMatches = manifests.filter(manifest => weakCandidate(manifest) &&
+      identity.roomCodes.some(room => capturedRooms(manifest).some(value => value && identityEquals(value, room))));
+    return uniqueRawCaptureRoomMatch(roomMatches, manifest => manifest.recoveryDisposition === "local-diagnostic");
   }
 
   private async manifestForReplay(replay: ReplayRecord, settings: UserSettings): Promise<PersistedRawCaptureManifest> {
@@ -3012,6 +3104,10 @@ export class RawCaptureService {
     options: ReplayUploadOptions
   ): Promise<PersistedRawCaptureManifest> {
     await this.assertActiveManifestParent(manifest);
+    if (options.automatic && manifest.metadata.uploadQueueRemoval) {
+      // A retry pass may have selected this capture just before the user stopped it.
+      throw new Error("This capture was removed from automatic upload.");
+    }
     if (manifest.metadata.uploadId && manifest.metadata.processingStatus === "ready") {
       return this.finalizeReadyRemoteReplay(
         manifest,
@@ -3611,7 +3707,8 @@ export class RawCaptureService {
       return manifest;
     }
     const currentSettings = automatic ? await this.store.getSettings() : settings;
-    const discordEligible = automatic && rawCaptureDiscordShareEligible(manifest.metadata, currentSettings);
+    const discordEligible = automatic && !isParentlessRecoveredManifest(manifest) &&
+      rawCaptureDiscordShareEligible(manifest.metadata, currentSettings);
     // Reopening or retrying a completed replay must not apply the setting for
     // future games. Only an unfinished visibility operation owns a retry target.
     const pendingVisibility = rawCapturePendingVisibility(manifest.metadata);
@@ -4751,6 +4848,14 @@ export class RawCaptureService {
     }
   }
 
+  private withIdleCaptureTask(captureSessionId: string, operation: () => Promise<void>): Promise<void> {
+    // Recheck the renderer snapshot before taking the lock, including queued delivery work.
+    if (this.captureTaskTails.has(captureSessionId)) {
+      throw new Error("This Web Replay is busy. Try again once its current delivery finishes.");
+    }
+    return this.withCaptureTask(captureSessionId, operation);
+  }
+
   private async withCaptureTask<T>(captureSessionId: string, operation: () => Promise<T>): Promise<T> {
     const key = normalizeDiagnosticCaptureSessionId(captureSessionId);
     const previous = this.captureTaskTails.get(key) ?? Promise.resolve();
@@ -4924,7 +5029,8 @@ export class RawCaptureService {
 
   private async saveReplayRawCapture(
     replay: ReplayRecord,
-    rawCapture: RawCaptureReplayMetadata
+    rawCapture: RawCaptureReplayMetadata,
+    options: { notifyPublished?: boolean } = {}
   ): Promise<ReplayRecord> {
     const updated = await this.store.updateActiveReplay(replay.id, (current) => ({
       ...current,
@@ -4940,6 +5046,7 @@ export class RawCaptureService {
       // Renderer delivery is best effort; persisted replay state remains authoritative.
     }
     if (
+      options.notifyPublished !== false &&
       !saved.deletedAt &&
       saved.rawCapture?.provider === "riftlite-v2" &&
       saved.rawCapture.uploadStatus === "uploaded" &&
@@ -5040,6 +5147,7 @@ function rawCapturePersistedFinishIdentity(
 ): RawCaptureFinishIdentity {
   const persisted = { ...identity };
   delete persisted.match;
+  delete persisted.atlasHistoryMarkers;
   return persisted;
 }
 
@@ -5095,25 +5203,9 @@ export function rawCaptureDiscordActiveDeckFromMatch(
 
 function rawCaptureVerifiedPiltoverDeckUrl(value: unknown): string {
   const raw = typeof value === "string" ? value.trim() : "";
-  if (!raw || raw.length > 500) return "";
-  try {
-    const url = new URL(raw);
-    if (
-      url.protocol !== "https:" ||
-      url.port ||
-      url.username ||
-      url.password ||
-      !["piltoverarchive.com", "www.piltoverarchive.com"].includes(url.hostname.toLowerCase())
-    ) {
-      return "";
-    }
-    const match = PILTOVER_DECK_PATH_RE.exec(url.pathname);
-    return match?.[1]
-      ? `https://piltoverarchive.com/decks/view/${match[1].toLowerCase()}`
-      : "";
-  } catch {
-    return "";
-  }
+  if (!/^https:\/\//i.test(raw) || raw.length > 500) return "";
+  const id = piltoverDeckId(raw);
+  return id ? piltoverDeckUrl(id) : "";
 }
 
 function rawCaptureMatchResult(value: unknown): RawCaptureMatchResult {
@@ -5578,11 +5670,23 @@ async function readRawCaptureManifest(indexPath: string): Promise<PersistedRawCa
       return null;
     }
     const manifest = parsed as PersistedRawCaptureManifest;
+    // Earlier builds queued a result review for recovered games without a
+    // match logger entry. Keep consent for a later attachment, with no pending
+    // Discord action until there is a local result the player can review.
+    const waitingWithoutMatch = isParentlessRecoveredManifest(manifest) &&
+      manifest.metadata.discordShareStatus === "pending" &&
+      (manifest.metadata.discordResultReviewRequired || !manifest.metadata.discordShareError);
     return {
       ...manifest,
       artifactEncoding: manifest.artifactEncoding ?? "json",
       indexPath,
-      metadata: { ...manifest.metadata, localPath: manifest.localPath }
+      metadata: {
+        ...manifest.metadata,
+        localPath: manifest.localPath,
+        ...(waitingWithoutMatch ? {
+          discordShareStatus: undefined, discordResultReviewRequired: undefined, discordShareError: undefined
+        } : {})
+      }
     };
   } catch {
     return null;
@@ -6604,6 +6708,12 @@ function uniqueRawCaptureSession(
   return sessions.length === 1 ? sessions[0] : null;
 }
 
+function uniqueRawCaptureRoomMatch<T>(matches: T[], lobbyOnly: (candidate: T) => boolean): T | null {
+  if (matches.length < 2) return matches[0] ?? null;
+  const playing = matches.filter(candidate => !lobbyOnly(candidate));
+  return playing.length === 1 ? playing[0] : null;
+}
+
 function rawCaptureFinishHasRemoteIdentity(
   identity: RawCaptureFinishIdentity,
   replay?: ReplayRecord
@@ -6699,8 +6809,8 @@ function rawCapturePersistedCandidateFitsContext(
   const localReplayId = manifest.localReplayId || manifest.identity.localReplayId || "";
   const localMatchId = manifest.localMatchId || manifest.identity.localMatchId || "";
   if (
-    (localReplayId && !identity.replayIds.some((value) => identityEquals(value, localReplayId))) ||
-    (localMatchId && !identity.matchIds.some((value) => identityEquals(value, localMatchId)))
+    (localReplayId && !identityEquals(identity.localReplayId || "", localReplayId)) ||
+    (localMatchId && !identityEquals(identity.localMatchId || "", localMatchId))
   ) {
     // A persisted source already owned by another local replay must not be
     // reparented merely because later DOM evidence repeats a stale Atlas room.
@@ -6843,7 +6953,10 @@ function webReplayUploadFailureDiagnostics(
     }));
 }
 
-function buildWebReplayUploadQueue(entries: WebReplayDiagnosticEntry[]): WebReplayUploadQueueItem[] {
+function buildWebReplayUploadQueue(
+  entries: WebReplayDiagnosticEntry[],
+  captureInProgress: (captureSessionId: string) => boolean
+): WebReplayUploadQueueItem[] {
   const stagePriority: Record<WebReplayDeliveryStage, number> = {
     failed: 0,
     paused: 1,
@@ -6878,6 +6991,7 @@ function buildWebReplayUploadQueue(entries: WebReplayDiagnosticEntry[]): WebRepl
         captureSessionId: entry.captureSessionId,
         localReplayId: entry.localReplayId,
         localMatchId: entry.localMatchId,
+        operationInProgress: captureInProgress(entry.captureSessionId),
         discordShareStatus: entry.metadata.discordShareStatus,
         discordShareBlockedReason: rawCaptureDiscordBlockedReason(entry.metadata),
         discordShareError: webReplayDiscordDiagnosticError(entry.metadata),
@@ -6908,7 +7022,8 @@ function buildWebReplayUploadQueue(entries: WebReplayDiagnosticEntry[]): WebRepl
       return webReplayDiagnosticTimestamp(right.lastAttemptAt || right.capturedAt) -
         webReplayDiagnosticTimestamp(left.lastAttemptAt || left.capturedAt);
     })
-    .slice(0, 100);
+    // Keep the recent history preview bounded, and expose every outstanding action to bulk controls.
+    .filter((item, index) => index < 100 || webReplayActivityItemVisible(item));
 }
 
 function webReplayDiscordDiagnosticError(metadata: RawCaptureReplayMetadata): string | undefined {
@@ -7136,6 +7251,10 @@ function rawCaptureReplayIdentity(
   const evidence: unknown[] = [replay.events, replay.matchSnapshot];
   const rawCapture = replay.rawCapture;
   return {
+    localMatchId: replay.matchId,
+    localReplayId: replay.id,
+    playedMarkers: atlasPlayedMarkers(replay.matchSnapshot?.atlasHistoryMarkers ?? explicitIdentity.atlasHistoryMarkers,
+      replay.matchSnapshot?.games ?? explicitIdentity.match?.games),
     captureSessionIds: uniqueIdentityValues([
       explicitIdentity.captureSessionId,
       rawCapture?.captureSessionId,
@@ -7179,6 +7298,9 @@ function rawCaptureReplayIdentity(
 
 function rawCaptureFinishIdentityValues(identity: RawCaptureFinishIdentity): RawCaptureReplayIdentity {
   return {
+    localMatchId: identity.localMatchId,
+    localReplayId: identity.localReplayId,
+    playedMarkers: atlasPlayedMarkers(identity.atlasHistoryMarkers, identity.match?.games),
     captureSessionIds: uniqueIdentityValues([identity.captureSessionId]),
     roomCodes: uniqueIdentityValues([identity.roomCode, ...(identity.roomCodes ?? [])]),
     seriesIds: uniqueIdentityValues([identity.seriesId]),
@@ -7193,6 +7315,35 @@ function rawCaptureFinishIdentityValues(identity: RawCaptureFinishIdentity): Raw
       identity.localReplayId
     ])
   };
+}
+
+function atlasPlayedMarkers(markers: AtlasHistoryMarker[] | undefined, games: { gameNumber: number }[] | undefined): AtlasHistoryMarker[] | null {
+  if (!markers?.length) return [];
+  if (!Array.isArray(markers) || markers.length > 6) return null;
+  const played = new Map<number, AtlasHistoryMarker>();
+  for (const value of markers) {
+    const [marker] = normalizeAtlasHistoryMarkers([value]);
+    if (!marker || (games?.length && !games.some(game => game.gameNumber === marker.gameNumber))) return null;
+    if (!marker.roomCode) continue;
+    const previous = played.get(marker.gameNumber);
+    if (previous && (previous.startedAt !== marker.startedAt || !identityEquals(previous.roomCode, marker.roomCode))) return null;
+    played.set(marker.gameNumber, marker);
+  }
+  const ordered = [...played.values()].sort((left, right) => left.gameNumber - right.gameNumber);
+  if (ordered.some((marker, index) => index > 0 && ordered[index - 1].startedAt >= marker.startedAt)) return null;
+  return ordered;
+}
+
+function rawCaptureMatchesPlayedMarkers(
+  markers: AtlasHistoryMarker[], rooms: (string | undefined)[], firstSeenAt: number | null, lastSeenAt: number | null,
+  window: RawCaptureTemporalWindow | null
+): boolean {
+  if (firstSeenAt === null || lastSeenAt === null) return false;
+  return markers.every(({ startedAt, roomCode }) =>
+    rooms.some(room => room && identityEquals(room, roomCode)) &&
+    startedAt >= firstSeenAt - RAW_CAPTURE_TEMPORAL_MAX_PRELUDE_MS && startedAt <= lastSeenAt + RAW_CAPTURE_TEMPORAL_MAX_END_GAP_MS &&
+    (!window || (startedAt >= window.startedAt - RAW_CAPTURE_TEMPORAL_MAX_PRELUDE_MS && startedAt <= window.completedAt + RAW_CAPTURE_TEMPORAL_MAX_END_GAP_MS))
+  );
 }
 
 function collectStringValuesDeep(value: unknown, keys: string[], depth = 0): string[] {

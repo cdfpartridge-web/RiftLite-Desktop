@@ -6,7 +6,7 @@ import { GameDetailsView } from "./GameDetailsView";
 import { GameDetailsNavigationContext } from "./GameDetailsNavigation";
 import { YourGroupsView } from "./YourGroupsView";
 import { mergeAccountReplayLibrary, type AccountReplayLibraryResult } from "../shared/accountReplayLibrary";
-import type { GameCloudReplay } from "../shared/gameReplayAssets";
+import { deriveGameReplayAssets, replayMediaKind, replayMediaLabels, type GameCloudReplay } from "../shared/gameReplayAssets";
 import { RecordingSharingPage, type RecordingSettingsFocus } from "./RecordingSharingPage";
 import { RecordingVideoSettings } from "./RecordingVideoSettings";
 import { GameReplayAssets } from "./GameReplayAssets";
@@ -30,9 +30,14 @@ import { useReplayVoicePlayback } from "./useReplayVoicePlayback";
 import { useOwnedPointerGesture } from "./useOwnedPointerGesture";
 import { useWindowFullscreen } from "./useWindowFullscreen";
 import { LiveDecisionMarker } from "./LiveDecisionMarker";
+import { PracticeQueuePanel } from "./PracticeQueuePanel";
+import { savePracticeMoment } from "./savedPracticeMoments";
 import { AtlasMatchDeckDialog, AtlasMatchDeckPanel } from "./AtlasHistoryDecks";
 import { AtlasGameLogDialog } from "./AtlasGameLogDialog";
-import { canReadAtlasMatchGameLog } from "../shared/atlasMatchGameLog";
+import { AtlasBreakdownReadyNotice } from "./AtlasBreakdownReadyNotice";
+import { AtlasReviewBreakdownButton } from "./AtlasReviewBreakdownButton";
+import { breakdownGameForReview, useAtlasBreakdownPrompt } from "./useAtlasBreakdownPrompt";
+import { atlasBreakdownVideoMoment, canReadAtlasMatchGameLog } from "../shared/atlasMatchGameLog";
 import { canImportAtlasHistory } from "../shared/atlasHistory";
 import { createRoot } from "react-dom/client";
 import QRCode from "qrcode";
@@ -219,9 +224,11 @@ import {
   enhancedInsightDecisionsForDraft,
   normalizePendingEnhancedInsightMarkers,
   removePersistedEnhancedInsightMarkers,
+  updatePendingEnhancedInsightMarkerNote,
   type PendingEnhancedInsightMarker
 } from "../shared/enhancedInsightPendingMarkers";
 import { buildInsightNotebookSnapshot } from "../shared/enhancedInsightNotebookSnapshot";
+import { targetLiveFlagToVideo } from "../shared/liveReplayFlags";
 import {
   MAX_REPLAY_MP4_VOICE_VOLUME,
   MIN_REPLAY_MP4_VOICE_VOLUME,
@@ -253,13 +260,15 @@ import {
 import { replayDeliveryErrorMessage, replayDeliveryStages, replayDeliverySummary, webReplayQueueItemCanBeKeptLocalOnly } from "../shared/replayDelivery";
 import {
   WEB_REPLAY_WARNING_DISMISSALS_STORAGE_KEY,
-  addWebReplayWarningDismissal,
-  keepWebReplayUploadsLocalOnly,
+  addWebReplayWarningDismissals,
+  stopWebReplayDeliveries,
   parseWebReplayWarningDismissals,
   webReplayActivityItemVisible,
-  webReplayKeepLocalCandidates,
+  webReplayActivityNeedsAttention,
+  webReplayCanClearActivity,
+  webReplayDiscordCanBeStopped,
+  webReplayStopCandidates,
   webReplayReadyWarningDismissalKey,
-  webReplayReadyWarningIsDismissed
 } from "../shared/webReplayActivity";
 import { buildRiftLiteReplayModel, type RiftLiteReplayModel } from "../shared/riftLiteReplayEngine";
 import { activeDeckOverlayStats, buildDeckPerformance, type DeckBattlefieldPairStat, type DeckBattlefieldStat, type DeckPerformanceStats, type DeckRecordStats } from "../shared/deckPerformance";
@@ -450,10 +459,14 @@ import {
   type NavigationTarget
 } from "../shared/navigationModel";
 import { FirstRunSetup } from "./FirstRunSetup";
+import { DeckChecklist } from "./DeckChecklist";
 import { NewPlayerHub } from "./new-player/NewPlayerHub";
+import { CoachesComingSoon } from "./CoachesComingSoon";
 import { NewPlayerWelcome } from "./new-player/NewPlayerWelcome";
 import { NEW_PLAYER_WELCOME_KEY, newPlayerFirstRunEntry, parseNewPlayerWelcomeChoice, serializeNewPlayerWelcomeChoice, type NewPlayerWelcomeChoice } from "../shared/newPlayerWelcome";
 import { DeckImportDecision } from "./DeckImportDecision";
+import { deckImportErrorMessage } from "../shared/deckImport";
+import { piltoverDeckId } from "../shared/piltoverDeckUrl";
 import { DeckShareCardDialog, type DeckShareCardViewModel } from "./DeckShareCard";
 import { HomeDeckThemeIntro } from "./HomeDeckThemeIntro";
 import { InsightsHubView } from "./InsightsHubView";
@@ -471,7 +484,7 @@ import { OpeningLabComingSoon } from "./OpeningLabComingSoon";
 import { TrainingLabsIntro } from "./TrainingLabsIntro";
 import { resolveBundledReplayCardImage, RiftLiteReplayViewer } from "./RiftLiteReplayViewer";
 import { LocalReplayTestView, readLocalReplayTestCapability } from "./LocalReplayTestView";
-import { resolveDeckCardArtwork } from "./cardArtwork";
+import { resolveBundledDeckArtwork, resolveDeckCardArtwork } from "./cardArtwork";
 import { CardArtworkImage } from "./CardArtworkImage";
 import { SettingsAccordionSection } from "./SettingsAccordionSection";
 import {
@@ -600,10 +613,10 @@ const LAB_TRAINING_LEGEND_NAMES = new Set(LAB_TRAINING_LEGEND_NAME_BY_CANONICAL.
 const RELEASE_NOTES = {
   version: APP_VERSION_META,
   title: `RiftLite v${APP_VERSION_META}`,
-  intro: "Playing on Atlas inside RiftLite should feel smoother, especially when several cards are in play during a Showdown.",
+  intro: "We’re putting together a directory of Riftbound coaches.",
   items: [
-    "The desktop app uses a newer browser engine to draw the board and respond to card clicks.",
-    "Your existing matches, replays and recording settings carry over with the update."
+    "If you’d like to be considered for the directory, open Coaches to get in touch.",
+    "You can paste Piltover Archive’s new deck links into Deck Library. Your older links still work too."
   ]
 };
 const RIOT_LEGAL_NOTICE = `RiftLite was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.`;
@@ -891,6 +904,8 @@ function supportedReplayVideoFormats(includeAudio = false): ReplayRecorderFormat
     { recorderMimeType: "video/webm;codecs=vp8", fileMimeType: "video/webm" as const, codec: "VP8 WebM" },
     { recorderMimeType: "video/webm;codecs=vp9", fileMimeType: "video/webm" as const, codec: "VP9 WebM" },
     { recorderMimeType: "video/webm", fileMimeType: "video/webm" as const, codec: "WebM" },
+    { recorderMimeType: "video/mp4;codecs=avc3.640028", fileMimeType: "video/mp4" as const, codec: "H.264 MP4 (avc3) fallback" },
+    { recorderMimeType: "video/mp4;codecs=avc3.4D4028", fileMimeType: "video/mp4" as const, codec: "H.264 MP4 (avc3) fallback" },
     { recorderMimeType: "video/mp4;codecs=avc1.640028", fileMimeType: "video/mp4" as const, codec: "H.264 MP4 fallback" },
     { recorderMimeType: "video/mp4;codecs=avc1.4D4028", fileMimeType: "video/mp4" as const, codec: "H.264 MP4 fallback" },
     { recorderMimeType: "video/mp4", fileMimeType: "video/mp4" as const, codec: "MP4 fallback" }
@@ -898,6 +913,8 @@ function supportedReplayVideoFormats(includeAudio = false): ReplayRecorderFormat
   const audioCandidates = [
     { recorderMimeType: "video/webm;codecs=vp8,opus", fileMimeType: "video/webm" as const, codec: "VP8 WebM + audio" },
     { recorderMimeType: "video/webm;codecs=vp9,opus", fileMimeType: "video/webm" as const, codec: "VP9 WebM + audio" },
+    { recorderMimeType: "video/mp4;codecs=avc3.640028,mp4a.40.2", fileMimeType: "video/mp4" as const, codec: "H.264 MP4 + audio (avc3) fallback" },
+    { recorderMimeType: "video/mp4;codecs=avc3.4D4028,mp4a.40.2", fileMimeType: "video/mp4" as const, codec: "H.264 MP4 + audio (avc3) fallback" },
     { recorderMimeType: "video/mp4;codecs=avc1.640028,mp4a.40.2", fileMimeType: "video/mp4" as const, codec: "H.264 MP4 + audio fallback" },
     { recorderMimeType: "video/mp4;codecs=avc1.4D4028,mp4a.40.2", fileMimeType: "video/mp4" as const, codec: "H.264 MP4 + audio fallback" }
   ];
@@ -1239,24 +1256,16 @@ const REPLAY_VIDEO_PROFILES: Record<ReplayVideoQuality, {
   fps: number;
   captureIntervalMs: number;
   bitrateKbps: number;
-  constantFps?: boolean;
 }> = {
   compact: { label: "Compact 540p 12fps - about 350 kbps", width: 960, height: 540, fps: 12, captureIntervalMs: 2500, bitrateKbps: 350 },
   balanced: { label: "Balanced 720p 24fps - about 900 kbps", width: 1280, height: 720, fps: 24, captureIntervalMs: 2000, bitrateKbps: 900 },
   sharp: { label: "Sharp 1080p 24fps - about 1100 kbps", width: 1920, height: 1080, fps: 24, captureIntervalMs: 1500, bitrateKbps: 1100 },
   sharp30: { label: "Sharp+ 1080p 30fps - about 2200 kbps", width: 1920, height: 1080, fps: 30, captureIntervalMs: 1250, bitrateKbps: 2200 },
-  youtube: { label: "YouTube ready 1080p 30fps - about 8000 kbps", width: 1920, height: 1080, fps: 30, captureIntervalMs: 1000, bitrateKbps: 8000, constantFps: true }
+  youtube: { label: "YouTube ready 1080p 30fps - about 8000 kbps", width: 1920, height: 1080, fps: 30, captureIntervalMs: 1000, bitrateKbps: 8000 }
 };
 
-const SYSTEM_REPLAY_FRAME_MIN_MS = 34;
 const SYSTEM_REPLAY_CROP_CACHE_MS = 1000;
-const SYSTEM_REPLAY_SLOW_DRAW_MS = 24;
-const SYSTEM_REPLAY_BACKOFF_STEP_MS = 250;
-const SYSTEM_REPLAY_MAX_BACKOFF_MS = 2500;
 const REPLAY_VIDEO_ARM_THROTTLE_MS = 7_500;
-const REPLAY_VIDEO_RESIZE_GUARD_MS = 2_500;
-const REPLAY_VIDEO_RESIZE_RESUME_MS = 3_000;
-const REPLAY_VIDEO_RESIZE_DELTA_PX = 32;
 const REPLAY_VIDEO_START_MAX_AGE_MS = 120_000;
 const REPLAY_VIDEO_START_FUTURE_TOLERANCE_MS = 30_000;
 const REPLAY_VIDEO_WRITE_CHUNK_MS = 5_000;
@@ -1283,19 +1292,16 @@ type ReplayVideoRuntime = {
   hasAudio: boolean;
   sourceVideo?: ReplaySourceVideoElement;
   videoFrameCallbackId?: number;
-  resizeGuardCleanup?: () => void;
   failureGuardCleanup?: () => void;
   cropCache?: SystemReplayCrop;
+  imageFit?: { sourceWidth: number; sourceHeight: number; x: number; y: number; width: number; height: number };
   startedAt: string;
   startedMs: number;
   pendingWrites: Promise<unknown>[];
   writeChain: Promise<unknown>;
   writeFailureReported: boolean;
   frameCount: number;
-  lastDrawAt: number;
-  nextAllowedAt: number;
-  slowCaptureStreak: number;
-  lastCaptureMs: number;
+  cropResumeAt: number;
   chunkMs: number;
   audioContext?: AudioContext;
   gameAudioIncluded: boolean;
@@ -1327,6 +1333,7 @@ type ReplayShadowClipRuntime = {
 
 type PendingReplayHotkeyFlag = {
   platform: GamePlatform;
+  sourceStartedAt: string;
   flag: ReplayFlag;
 };
 
@@ -3413,6 +3420,17 @@ function App() {
   const [communityStatus, setCommunityStatus] = useState("Firebase community ready");
   const [importSummary, setImportSummary] = useState<ImportSummary | null>(null);
   const [reviewDraft, setReviewDraft] = useState<MatchDraft | null>(null);
+  const postgame = useAtlasBreakdownPrompt();
+  const postgameOpenRef = useRef(false);
+  postgameOpenRef.current = Boolean(postgame.opened);
+  const postgameMatchId = postgame.opened?.finalMatchId ?? postgame.opened?.match.id;
+  const postgameMatch = postgame.opened && (
+    (reviewDraft?.id === postgameMatchId ? reviewDraft : undefined)
+    ?? matches.find(match => match.id === postgameMatchId)
+    ?? postgame.opened.match
+  );
+  const postgameReplay = postgameMatch && replays.find(replay => replay.matchId === postgameMatch.id && !replay.deletedAt);
+  const postgameSegments = useMemo(() => postgameReplay ? [{ matchId: postgameReplay.matchId, replay: postgameReplay }] : [], [postgameReplay]);
   const [browsers, setBrowsers] = useState<BrowserInfo[]>([]);
   const [overlayInfo, setOverlayInfo] = useState<OverlayInfo | null>(null);
   const [diagnosticsPath, setDiagnosticsPath] = useState("");
@@ -3554,7 +3572,6 @@ function App() {
     return () => window.clearInterval(timer);
   }, [activeView, activePlatform]);
   const replayVideoPrimeTimerRef = useRef<number | undefined>(undefined);
-  const replayVideoResizeResumeTimerRef = useRef<number | undefined>(undefined);
   const lastReplayArmAttemptRef = useRef(0);
   const gameZoom = clampGameZoom(settings?.gameZoomFactor);
   const [enhancedInsightSessionActive, setEnhancedInsightSessionActive] = useState(false);
@@ -4246,6 +4263,7 @@ function App() {
     const offEvent = window.riftlite.onCaptureEvent((event) => {
       if (event.kind === "match-start") {
         clearPendingReviewFallback();
+        postgame.onStart(event);
       }
       if (event.kind === "match-start" || event.kind === "match-end") {
         const pinnedFromMain = event.payload.enhancedInsightsEnabledAtStart;
@@ -4288,6 +4306,7 @@ function App() {
         showCapturePrompt(nextHealth, nextHealth.message);
       }
     });
+    const offBreakdownReady = window.riftlite.onAtlasBreakdownReady(postgame.receive);
     const offDraft = window.riftlite.onMatchDraft((draft) => {
       clearPendingReviewFallback();
       const repairedDraft = prepareDraftForReview(draft);
@@ -4318,6 +4337,10 @@ function App() {
       }
       clearDismissedReview(repairedDraft);
       const openReview = reviewDraftRef.current;
+      if (openReview?.id !== repairedDraft.id && !queuedReviewDraftsRef.current.some((queued) => queued.id === repairedDraft.id)) {
+        // A match can end while its predecessor's review is still on screen.
+        void stopReplayVideoForDraft(repairedDraft);
+      }
       if (openReview && openReview.status !== "saved") {
         if (openReview.id !== repairedDraft.id) {
           queuedReviewDraftsRef.current = enqueueReviewDraft(queuedReviewDraftsRef.current, repairedDraft);
@@ -4330,7 +4353,6 @@ function App() {
       }
       reviewDraftRef.current = repairedDraft;
       setReviewDraft(repairedDraft);
-      void stopReplayVideoForDraft(repairedDraft);
     });
     const offReplayUpdated = window.riftlite.onReplayUpdated((replay) => {
       setReplays((current) => upsertReplayPreservingOrder(current, replay));
@@ -4350,7 +4372,7 @@ function App() {
       void saveReplayShadowClipFromHotkey();
     });
     const offQuickFlagHotkey = window.riftlite.onReplayQuickFlagHotkey(() => {
-      addReplayReviewFlagFromHotkey();
+      bookmarkLivePlay("shortcut");
     });
     const offAtlasKnownHand = window.riftlite.onAtlasKnownOpponentHandUpdated((state) => {
       setAtlasKnownOpponentHand(state ?? EMPTY_ATLAS_KNOWN_OPPONENT_HAND);
@@ -4414,6 +4436,7 @@ function App() {
     return () => {
       offEvent();
       offHealth();
+      offBreakdownReady();
       offDraft();
       offReplayUpdated();
       offMatchUpdated();
@@ -4439,9 +4462,6 @@ function App() {
       }
       if (replayVideoPrimeTimerRef.current) {
         window.clearInterval(replayVideoPrimeTimerRef.current);
-      }
-      if (replayVideoResizeResumeTimerRef.current) {
-        window.clearTimeout(replayVideoResizeResumeTimerRef.current);
       }
       stopArmedReplaySources();
       void stopReplayVideoForDraft(null);
@@ -4595,7 +4615,7 @@ function App() {
   ]);
 
   useEffect(() => {
-    const hostInputBlocked = Boolean(reviewDraft || rulesSearchOpen || firstRunModalOpen);
+    const hostInputBlocked = Boolean(reviewDraft || postgame.opened || rulesSearchOpen || firstRunModalOpen);
     const hostInputWasBlocked = gameHostInputWasBlockedRef.current;
     gameHostInputWasBlockedRef.current = hostInputBlocked;
     if (!shouldRestoreGameWebviewFocus(
@@ -4612,7 +4632,7 @@ function App() {
       focusGameWebviewInput("atlas");
     }, delay));
     return () => timers.forEach((timer) => window.clearTimeout(timer));
-  }, [activePlatform, activeView, mountedGamePlatform, preloadUrl, reviewDraft, rulesSearchOpen, firstRunModalOpen]);
+  }, [activePlatform, activeView, mountedGamePlatform, preloadUrl, reviewDraft, postgame.opened, rulesSearchOpen, firstRunModalOpen]);
 
   useEffect(() => {
     if (!shouldFocusGameWebviewInput(
@@ -4620,7 +4640,7 @@ function App() {
       mountedGamePlatform,
       preloadUrl,
       activeView === "play",
-      Boolean(reviewDraft || rulesSearchOpen || firstRunModalOpen)
+      Boolean(reviewDraft || postgame.opened || rulesSearchOpen || firstRunModalOpen)
     )) {
       return;
     }
@@ -4667,7 +4687,7 @@ function App() {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
       pendingTimers.forEach((timer) => window.clearTimeout(timer));
     };
-  }, [activePlatform, activeView, mountedGamePlatform, preloadUrl, reviewDraft, rulesSearchOpen, firstRunModalOpen]);
+  }, [activePlatform, activeView, mountedGamePlatform, preloadUrl, reviewDraft, postgame.opened, rulesSearchOpen, firstRunModalOpen]);
 
   useEffect(() => {
     if (!DECK_TRACKER_FEATURE_ENABLED) {
@@ -5063,6 +5083,7 @@ function App() {
     if (!queuedReviewDraftsRef.current.length) {
       await window.riftlite.dismissMatchReview();
     }
+    if (postgame.notice?.matchId === draft.id) postgame.dismiss();
     openNextQueuedReview();
     if (matchNeedsReview(deferred)) {
       showActionFeedback("Saved for later. Find this game in Review → Matches → Needs review.", 5_000);
@@ -5126,6 +5147,7 @@ function App() {
   async function deleteReviewDraft(draft: MatchDraft) {
     clearPendingReviewFallback();
     await window.riftlite.deleteMatch(draft.id, draft);
+    if (postgame.notice?.matchId === draft.id) postgame.dismiss();
     markReviewDismissed(draft);
     openNextQueuedReview();
     showActionFeedback("Captured match deleted.");
@@ -5508,9 +5530,6 @@ function App() {
     queuedReviewDraftsRef.current = shifted.remaining;
     reviewDraftRef.current = shifted.next;
     setReviewDraft(shifted.next);
-    if (shifted.next) {
-      void stopReplayVideoForDraft(shifted.next);
-    }
     return shifted.next;
   }
 
@@ -6077,6 +6096,7 @@ function App() {
   function focusNativeGameWebview(platform: GamePlatform): void {
     if (
       document.visibilityState === "hidden" ||
+      postgameOpenRef.current ||
       reviewDraftRef.current ||
       rulesSearchOpenRef.current ||
       firstRunSetupOpenRef.current ||
@@ -6094,6 +6114,7 @@ function App() {
     if (
       !webview ||
       document.visibilityState === "hidden" ||
+      postgameOpenRef.current ||
       reviewDraftRef.current ||
       rulesSearchOpenRef.current ||
       firstRunSetupOpenRef.current ||
@@ -6358,7 +6379,6 @@ function App() {
     if (event.kind !== "match-start") {
       return;
     }
-    const isResizeResume = event.payload.reason === "replay-video-resize-resume";
     const blockedReason = replayVideoStartBlockedReason(event);
     if (blockedReason) {
       reportReplayVideoDebug(event.platform, "start-skipped", {
@@ -6394,55 +6414,13 @@ function App() {
       void primeReplayVideoTarget(event.platform);
       return;
     }
+    const source = displaySource.source;
+    const sourceStream = displaySource.stream;
+    let sourceVideo = displaySource.video;
+    let width = displaySource.width;
+    let height = displaySource.height;
     let canvas: HTMLCanvasElement | undefined;
     let context: CanvasRenderingContext2D | undefined;
-    let stream: MediaStream;
-    let sourceStream: MediaStream | undefined;
-    let sourceVideo: ReplaySourceVideoElement | undefined;
-    let source: ReplayVideoFinalizeOptions["source"];
-    let width = displaySource?.width ?? profile.width;
-    let height = displaySource?.height ?? profile.height;
-
-    const useConstantFpsDirect = displaySource.source === "game-frame-direct" && profile.constantFps;
-    if (displaySource.source === "game-frame-direct" && !useConstantFpsDirect) {
-      stream = displaySource.stream;
-      sourceStream = displaySource.stream;
-      source = "game-frame-direct";
-    } else {
-      canvas = document.createElement("canvas");
-      canvas.width = profile.width;
-      canvas.height = profile.height;
-      context = canvas.getContext("2d", { alpha: false, desynchronized: true } as CanvasRenderingContext2DSettings) ?? undefined;
-      if (!context) {
-        displaySource.stream.getTracks().forEach((track) => track.stop());
-        reportReplayVideoDebug(event.platform, "canvas-context-missing", { mode, quality, source: displaySource.source });
-        return;
-      }
-      context.imageSmoothingEnabled = true;
-      context.imageSmoothingQuality = useConstantFpsDirect ? "medium" : "low";
-      stream = canvas.captureStream(profile.fps);
-      width = profile.width;
-      height = profile.height;
-      sourceStream = displaySource.stream;
-      if (useConstantFpsDirect) {
-        sourceVideo = document.createElement("video") as ReplaySourceVideoElement;
-        sourceVideo.muted = true;
-        sourceVideo.playsInline = true;
-        sourceVideo.srcObject = displaySource.stream;
-        await sourceVideo.play();
-        if (!sourceVideo.videoWidth || !sourceVideo.videoHeight) {
-          await new Promise<void>((resolve) => {
-            const done = () => resolve();
-            sourceVideo?.addEventListener("loadedmetadata", done, { once: true });
-            window.setTimeout(done, 500);
-          });
-        }
-        source = "game-frame-direct";
-      } else {
-        sourceVideo = displaySource.video;
-        source = "system-window-crop";
-      }
-    }
     let micStream: MediaStream | undefined;
     if (currentSettings.replayMicAudioEnabled) {
       try {
@@ -6458,24 +6436,45 @@ function App() {
         });
       }
     }
-    const recorderComposition = await composeReplayRecorderStream(stream, displaySource.stream, micStream);
-    const recorderStream = recorderComposition.stream;
+    const recorderComposition = await composeReplayRecorderStream(sourceStream, sourceStream, micStream);
+    let recorderStream = recorderComposition.stream;
     const hasAudio = recorderComposition.gameAudioIncluded || recorderComposition.micAudioIncluded;
     const recorderFormats = supportedReplayVideoFormats(hasAudio);
-    if (!recorderFormats.length) {
-      await recorderComposition.audioContext?.close().catch(() => undefined);
-      micStream?.getTracks().forEach((track) => track.stop());
-      sourceStream?.getTracks().forEach((track) => track.stop());
-      if (stream !== sourceStream) {
-        stream.getTracks().forEach((track) => track.stop());
-      }
-      showActionFeedback("Video replay needs MediaRecorder video support.");
-      reportReplayVideoDebug(event.platform, "recorder-format-missing", { mode, quality, source });
-      return;
-    }
     let recorder: MediaRecorder | null = null;
     let recorderFormat: ReplayRecorderFormat | null = null;
     for (const candidate of recorderFormats) {
+      // WebM and in-band H.264 (avc3) keep resolution changes in the stream.
+      // Older MP4 encoders retain the initial dimensions and need a fixed input.
+      const needsFixedMp4 = candidate.fileMimeType === "video/mp4" && !candidate.recorderMimeType.includes("codecs=avc3.");
+      if (!canvas && (source === "system-window-crop" || needsFixedMp4)) {
+        canvas = document.createElement("canvas");
+        canvas.width = profile.width;
+        canvas.height = profile.height;
+        // captureStream reads every drawn frame. A GPU-backed canvas can queue
+        // readbacks faster than they complete, losing the unencoded tail on stop.
+        context = canvas.getContext("2d", { alpha: false, willReadFrequently: true, desynchronized: true }) ?? undefined;
+        if (!context) {
+          reportReplayVideoDebug(event.platform, "canvas-context-missing", { mode, quality, source });
+          break;
+        }
+        context.imageSmoothingEnabled = true;
+        context.imageSmoothingQuality = source === "game-frame-direct" ? "medium" : "low";
+        if (!sourceVideo) {
+          sourceVideo = document.createElement("video") as ReplaySourceVideoElement;
+          sourceVideo.muted = true;
+          sourceVideo.playsInline = true;
+          sourceVideo.srcObject = sourceStream;
+          try {
+            await sourceVideo.play();
+          } catch {
+            break;
+          }
+        }
+        const fixedFrame = canvas.captureStream(profile.fps);
+        recorderStream = new MediaStream([...fixedFrame.getVideoTracks(), ...recorderComposition.stream.getAudioTracks()]);
+        width = canvas.width;
+        height = canvas.height;
+      }
       try {
         recorder = new MediaRecorder(recorderStream, {
           mimeType: candidate.recorderMimeType,
@@ -6492,12 +6491,17 @@ function App() {
     if (!recorder || !recorderFormat) {
       await recorderComposition.audioContext?.close().catch(() => undefined);
       micStream?.getTracks().forEach((track) => track.stop());
-      sourceStream?.getTracks().forEach((track) => track.stop());
-      if (stream !== sourceStream) {
-        stream.getTracks().forEach((track) => track.stop());
+      sourceStream.getTracks().forEach((track) => track.stop());
+      if (recorderStream !== sourceStream) {
+        recorderStream.getTracks().forEach((track) => track.stop());
       }
-      showActionFeedback("Video replay could not create a recorder.");
-      reportReplayVideoDebug(event.platform, "recorder-create-failed", { mode, quality, source });
+      if (sourceVideo) {
+        sourceVideo.pause();
+        sourceVideo.srcObject = null;
+      }
+      const missingFormat = recorderFormats.length === 0;
+      showActionFeedback(missingFormat ? "Video replay needs MediaRecorder video support." : "Video replay could not create a recorder.");
+      reportReplayVideoDebug(event.platform, missingFormat ? "recorder-format-missing" : "recorder-create-failed", { mode, quality, source });
       return;
     }
     const session = await window.riftlite.startReplayVideoCapture({
@@ -6538,10 +6542,7 @@ function App() {
       writeChain: Promise.resolve(),
       writeFailureReported: false,
       frameCount: 0,
-      lastDrawAt: 0,
-      nextAllowedAt: Date.now() + 1000,
-      slowCaptureStreak: 0,
-      lastCaptureMs: 0,
+      cropResumeAt: 0,
       chunkMs: REPLAY_VIDEO_WRITE_CHUNK_MS
     };
     recorder.ondataavailable = (chunkEvent) => {
@@ -6583,7 +6584,6 @@ function App() {
       recorder.start();
     }
     installReplayVideoFailureGuard(runtime);
-    installReplayVideoResizeGuard(runtime);
     if (runtime.source === "system-window-crop") {
       drawSystemWindowReplayFrame(runtime);
       scheduleSystemWindowReplayFrame(runtime);
@@ -6594,17 +6594,15 @@ function App() {
     const modeLabel = runtime.source === "game-frame-direct"
       ? "direct game frame"
       : "window crop";
-    if (!isResizeResume) {
-      const audioLabel = [
-        runtime.gameAudioIncluded ? "game audio" : "",
-        runtime.micAudioIncluded ? "mic on" : ""
-      ].filter(Boolean).join(" + ");
-      showActionFeedback(`Video replay started (${profile.label}, ${modeLabel}${audioLabel ? `, ${audioLabel}` : ""}).`);
-    }
+    const audioLabel = [
+      runtime.gameAudioIncluded ? "game audio" : "",
+      runtime.micAudioIncluded ? "mic on" : ""
+    ].filter(Boolean).join(" + ");
+    showActionFeedback(`Video replay started (${profile.label}, ${modeLabel}${audioLabel ? `, ${audioLabel}` : ""}).`);
     const recorderTrack = runtime.stream.getVideoTracks()[0] ?? runtime.sourceStream?.getVideoTracks()[0];
     const trackSettings = recorderTrack?.getSettings?.();
     const sourceTrackSettings = runtime.sourceStream?.getVideoTracks()[0]?.getSettings?.();
-      reportReplayVideoDebug(event.platform, "started", {
+    reportReplayVideoDebug(event.platform, "started", {
       mode,
       quality,
       source: runtime.source,
@@ -6625,7 +6623,7 @@ function App() {
       gameAudioIncluded: runtime.gameAudioIncluded,
       micAudioIncluded: runtime.micAudioIncluded,
       resampled: Boolean(runtime.canvas && runtime.source === "game-frame-direct"),
-      constantFps: Boolean(profile.constantFps),
+      constantFps: runtime.source === "game-frame-direct" && Boolean(runtime.canvas),
       chunkMs: runtime.chunkMs
     });
     startReplayShadowClipRuntime(runtime);
@@ -6803,21 +6801,20 @@ function App() {
     }
   }
 
-  function addReplayReviewFlagFromHotkey(): void {
+  function bookmarkLivePlay(source: "button" | "shortcut"): string | null {
     const runtime = replayVideoRef.current;
     const enhancedEnabled = enhancedInsightSessionActiveRef.current;
     const startEvent = enhancedInsightStartEventRef.current;
     const platform = runtime?.platform ?? startEvent?.platform ?? activePlatformRef.current;
-    if (!runtime && (!enhancedEnabled || !enhancedInsightSessionActiveRef.current || !startEvent || startEvent.platform !== platform)) {
-      showActionFeedback(enhancedEnabled
-        ? "No active match to mark yet."
-        : "No active video replay to flag yet.");
-      return;
+    if ((!runtime || source === "button") && (!enhancedEnabled || !startEvent || startEvent.platform !== platform)) {
+      showActionFeedback("No active match to bookmark yet.");
+      return null;
     }
     const now = new Date();
     const startMs = runtime?.startedMs ?? Date.parse(startEvent?.capturedAt ?? "");
-    const timeMs = Number.isFinite(startMs) ? Math.max(0, Date.now() - startMs) : 0;
+    const timeMs = Number.isFinite(startMs) ? Math.max(0, now.getTime() - startMs) : 0;
     const decisionId = crypto.randomUUID();
+    const flagId = enhancedEnabled ? `enhanced-insight-${decisionId}` : decisionId;
     const decision: InsightDecisionContext | null = enhancedEnabled
       ? {
           id: decisionId,
@@ -6827,7 +6824,7 @@ function App() {
           family: "other",
           assessment: "unsure",
           source: "live-flag",
-          replayFlagId: `enhanced-insight-${decisionId}`,
+          replayFlagId: flagId,
           createdAt: now.toISOString()
         }
       : null;
@@ -6839,79 +6836,51 @@ function App() {
       writePendingEnhancedInsightMarkers(pendingEnhancedInsightMarkersRef.current);
     }
     if (!runtime) {
-      showActionFeedback(`Decision marked at ${formatDuration(timeMs)}. You can add context after the match.`);
-      return;
+      if (source === "shortcut") showActionFeedback(`Play bookmarked at ${formatDuration(timeMs)}.`);
+      return flagId;
     }
     const flag: ReplayFlag = {
-      id: decision ? `enhanced-insight-${decision.id}` : crypto.randomUUID(),
+      id: flagId,
       targetType: "video-time",
       targetId: `pending-video:${runtime.startedAt}:${Math.round(timeMs)}`,
       targetLabel: `Video ${formatDuration(timeMs)}`,
       type: "key-turn",
-      label: "Review later",
-      note: "Added with the replay review hotkey during the live match.",
+      label: "Play bookmark",
+      note: "",
       capturedAt: now.toISOString(),
       createdAt: now.toISOString(),
       timeMs
     };
-    if (decision) {
-      decision.replayFlagId = flag.id;
-    }
     pendingReplayHotkeyFlagsRef.current = [
       ...pendingReplayHotkeyFlagsRef.current,
-      { platform: runtime.platform, flag }
+      { platform: runtime.platform, sourceStartedAt: runtime.startedAt, flag }
     ];
-    showActionFeedback(`Review flag added at ${formatDuration(timeMs)}.`);
-  }
-
-  function takePendingReplayHotkeyFlags(video: ReplayVideoAsset): ReplayFlag[] {
-    const startedAt = Date.parse(video.startedAt);
-    const endedAt = Date.parse(video.endedAt);
-    const targetBase = video.path || video.url || video.filename;
-    const matched: ReplayFlag[] = [];
-    pendingReplayHotkeyFlagsRef.current = pendingReplayHotkeyFlagsRef.current.filter((item) => {
-      if (item.platform !== video.platform) {
-        return true;
-      }
-      const capturedAt = Date.parse(item.flag.capturedAt);
-      const belongs = Number.isFinite(capturedAt) &&
-        Number.isFinite(startedAt) &&
-        Number.isFinite(endedAt) &&
-        capturedAt >= startedAt - 5000 &&
-        capturedAt <= endedAt + 5000;
-      if (!belongs) {
-        return true;
-      }
-      const timeMs = typeof item.flag.timeMs === "number" ? Math.max(0, Math.min(video.durationMs, item.flag.timeMs)) : 0;
-      matched.push({
-        ...item.flag,
-        targetId: `${targetBase}:${Math.round(timeMs)}`,
-        targetLabel: `Video ${formatDuration(timeMs)}`,
-        capturedAt: replayVideoCapturedAt(video, timeMs),
-        timeMs
-      });
-      return false;
-    });
-    return matched;
-  }
-
-  function mergeReplayFlags(existing: ReplayFlag[] | undefined, additions: ReplayFlag[]): ReplayFlag[] {
-    const flags = [...(existing ?? [])];
-    const keys = new Set(flags.map((flag) => `${flag.targetType}:${flag.targetId}:${flag.label.toLowerCase()}`));
-    for (const flag of additions) {
-      const key = `${flag.targetType}:${flag.targetId}:${flag.label.toLowerCase()}`;
-      if (keys.has(key)) {
-        continue;
-      }
-      keys.add(key);
-      flags.push(flag);
+    if (source === "shortcut") {
+      showActionFeedback(`Play bookmarked at ${formatDuration(timeMs)}.`);
     }
-    return flags;
+    return flagId;
+  }
+
+  function updateLiveBookmarkNote(flagId: string, note: string): void {
+    const session = enhancedInsightLiveSessionRef.current;
+    if (!session?.enabledAtStart) return;
+    const pending = pendingEnhancedInsightMarkersRef.current;
+    const updatedAt = new Date().toISOString();
+    const updated = updatePendingEnhancedInsightMarkerNote(pending, session, flagId, note, updatedAt);
+    if (updated === pending) return;
+    pendingEnhancedInsightMarkersRef.current = updated;
+    writePendingEnhancedInsightMarkers(updated);
+    pendingReplayHotkeyFlagsRef.current = pendingReplayHotkeyFlagsRef.current.map((item) => item.flag.id === flagId
+      ? { ...item, flag: { ...item.flag, note, updatedAt } }
+      : item);
+  }
+
+  function consumePendingReplayFlags(flags: ReplayFlag[]): void {
+    const ids = new Set(flags.map((flag) => flag.id));
+    pendingReplayHotkeyFlagsRef.current = pendingReplayHotkeyFlagsRef.current.filter((item) => !ids.has(item.flag.id));
   }
 
   function replayVideoStartBlockedReason(event: CaptureEvent): string {
-    const payloadReason = String(event.payload.reason ?? "");
-    const isResizeResume = payloadReason === "replay-video-resize-resume";
     const capturedAt = Date.parse(event.capturedAt);
     if (!Number.isFinite(capturedAt)) {
       return "invalid-captured-at";
@@ -6923,7 +6892,7 @@ function App() {
     if (ageMs < -REPLAY_VIDEO_START_FUTURE_TOLERANCE_MS) {
       return "future-start";
     }
-    if (!isResizeResume && event.platform === "tcga") {
+    if (event.platform === "tcga") {
       try {
         const url = new URL(event.url);
         if (url.hostname.includes("tcg-arena.fr") && !url.pathname.startsWith("/play")) {
@@ -7068,20 +7037,37 @@ function App() {
 
   function scheduleSystemWindowReplayFrame(runtime: ReplayVideoRuntime): void {
     const video = runtime.sourceVideo;
-    if (!video || runtime.recorder.state === "inactive") {
+    if (!video || runtime.recorder.state === "inactive" || runtime.timer || runtime.videoFrameCallbackId !== undefined) {
       return;
     }
-    if (video.requestVideoFrameCallback) {
-      runtime.videoFrameCallbackId = video.requestVideoFrameCallback(() => {
-        drawSystemWindowReplayFrame(runtime);
+    const drawNext = () => {
+      runtime.timer = 0;
+      if (runtime.recorder.state === "inactive") return;
+      const started = performance.now();
+      drawSystemWindowReplayFrame(runtime);
+      if (typeof video.requestVideoFrameCallback === "function") {
         scheduleSystemWindowReplayFrame(runtime);
+      } else {
+        // Include the draw in this interval. A 25 ms draw on a 30 fps source
+        // should leave about 8 ms before the next tick.
+        const due = Math.max(started + 1000 / runtime.profile.fps, runtime.cropResumeAt);
+        runtime.timer = window.setTimeout(drawNext, Math.max(0, due - performance.now()));
+      }
+    };
+    if (typeof video.requestVideoFrameCallback === "function") {
+      // The capture source already limits its frame rate. A second cutoff here drops
+      // valid 30 fps frames whenever the callback arrives a fraction early.
+      runtime.videoFrameCallbackId = video.requestVideoFrameCallback(() => {
+        runtime.videoFrameCallbackId = undefined;
+        const remaining = runtime.cropResumeAt - performance.now();
+        if (remaining > 0) {
+          runtime.timer = window.setTimeout(drawNext, remaining);
+        } else {
+          drawNext();
+        }
       });
-      return;
-    }
-    if (!runtime.timer) {
-      runtime.timer = window.setInterval(() => {
-        drawSystemWindowReplayFrame(runtime);
-      }, Math.max(SYSTEM_REPLAY_FRAME_MIN_MS, Math.floor(1000 / Math.max(1, runtime.profile.fps))));
+    } else {
+      runtime.timer = window.setTimeout(drawNext, 1000 / runtime.profile.fps);
     }
   }
 
@@ -7089,27 +7075,49 @@ function App() {
     if (!runtime.sourceVideo || !runtime.canvas || runtime.recorder.state === "inactive" || runtime.timer) {
       return;
     }
+    // The fixed-size recording needs a clock even while the board is still.
+    // Draw once per tick, without checking a second clock inside the draw.
     runtime.timer = window.setInterval(() => {
       drawDirectGameFrameReplayFrame(runtime);
-    }, Math.max(SYSTEM_REPLAY_FRAME_MIN_MS, Math.floor(1000 / Math.max(1, runtime.profile.fps))));
+    }, 1000 / runtime.profile.fps);
   }
 
   function drawDirectGameFrameReplayFrame(runtime: ReplayVideoRuntime): void {
     if (runtime.source !== "game-frame-direct" || runtime.recorder.state === "inactive" || !runtime.context || !runtime.canvas) {
       return;
     }
-    const now = Date.now();
-    const minFrameGap = Math.max(SYSTEM_REPLAY_FRAME_MIN_MS, Math.floor(1000 / Math.max(1, runtime.profile.fps)));
-    if (runtime.lastDrawAt && now - runtime.lastDrawAt < minFrameGap) {
-      return;
-    }
     const video = runtime.sourceVideo;
     if (!video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth || !video.videoHeight) {
       return;
     }
-    runtime.context.drawImage(video, 0, 0, video.videoWidth, video.videoHeight, 0, 0, runtime.canvas.width, runtime.canvas.height);
+    drawFittedReplayFrame(runtime, video, 0, 0, video.videoWidth, video.videoHeight);
+  }
+
+  function drawFittedReplayFrame(
+    runtime: ReplayVideoRuntime,
+    video: HTMLVideoElement,
+    sourceX: number,
+    sourceY: number,
+    sourceWidth: number,
+    sourceHeight: number
+  ): void {
+    const { canvas, context } = runtime;
+    if (!canvas || !context) return;
+    let fit = runtime.imageFit;
+    if (!fit || fit.sourceWidth !== sourceWidth || fit.sourceHeight !== sourceHeight) {
+      const scale = Math.min(canvas.width / sourceWidth, canvas.height / sourceHeight);
+      const width = Math.max(1, Math.round(sourceWidth * scale));
+      const height = Math.max(1, Math.round(sourceHeight * scale));
+      const x = Math.floor((canvas.width - width) / 2);
+      const y = Math.floor((canvas.height - height) / 2);
+      fit = runtime.imageFit = { sourceWidth, sourceHeight, x, y, width, height };
+      if (width < canvas.width || height < canvas.height) {
+        // Alpha is disabled, so clearing leaves black bars around the resized board.
+        context.clearRect(0, 0, canvas.width, canvas.height);
+      }
+    }
+    context.drawImage(video, sourceX, sourceY, sourceWidth, sourceHeight, fit.x, fit.y, fit.width, fit.height);
     runtime.frameCount += 1;
-    runtime.lastDrawAt = now;
   }
 
   function systemReplayCrop(runtime: ReplayVideoRuntime, video: HTMLVideoElement): SystemReplayCrop | null {
@@ -7167,43 +7175,21 @@ function App() {
     if (runtime.source !== "system-window-crop" || runtime.recorder.state === "inactive" || !runtime.context || !runtime.canvas) {
       return;
     }
-    const now = Date.now();
-    if (runtime.nextAllowedAt > now) {
-      return;
-    }
-    const minFrameGap = Math.max(SYSTEM_REPLAY_FRAME_MIN_MS, Math.floor(1000 / Math.max(1, runtime.profile.fps)));
-    if (runtime.lastDrawAt && now - runtime.lastDrawAt < minFrameGap) {
+    const video = runtime.sourceVideo;
+    if (!video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth || !video.videoHeight || activeViewRef.current !== "play") {
       return;
     }
     const started = performance.now();
-    const video = runtime.sourceVideo;
-    try {
-      if (!video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || !video.videoWidth || !video.videoHeight) {
-        return;
-      }
-      if (activeViewRef.current !== "play") {
-        return;
-      }
-      const crop = systemReplayCrop(runtime, video);
-      if (!crop) {
-        return;
-      }
-      runtime.context.drawImage(video, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, runtime.canvas.width, runtime.canvas.height);
-      runtime.frameCount += 1;
-      runtime.lastDrawAt = now;
-    } finally {
-      runtime.lastCaptureMs = performance.now() - started;
-      if (runtime.lastCaptureMs > SYSTEM_REPLAY_SLOW_DRAW_MS) {
-        runtime.slowCaptureStreak += 1;
-        runtime.nextAllowedAt = Date.now() + Math.min(
-          SYSTEM_REPLAY_MAX_BACKOFF_MS,
-          SYSTEM_REPLAY_BACKOFF_STEP_MS * runtime.slowCaptureStreak
-        );
-      } else if (runtime.slowCaptureStreak > 0) {
-        runtime.slowCaptureStreak -= 1;
-        runtime.nextAllowedAt = 0;
-      }
+    const crop = systemReplayCrop(runtime, video);
+    if (!crop) {
+      return;
     }
+    drawFittedReplayFrame(runtime, video, crop.sx, crop.sy, crop.sw, crop.sh);
+    const finished = performance.now();
+    const budget = 1000 / runtime.profile.fps;
+    // Give the UI a short turn after a draw that missed its frame budget. The
+    // next source frame is deferred by at most half a frame, never discarded.
+    runtime.cropResumeAt = finished - started > budget ? finished + budget / 2 : 0;
   }
 
   function installReplayVideoFailureGuard(runtime: ReplayVideoRuntime): void {
@@ -7240,120 +7226,60 @@ function App() {
     };
   }
 
-  function installReplayVideoResizeGuard(runtime: ReplayVideoRuntime): void {
-    if (runtime.source !== "game-frame-direct") {
-      return;
-    }
-    const baselineWidth = window.innerWidth;
-    const baselineHeight = window.innerHeight;
-    let lastWindowWidth = window.innerWidth;
-    let lastWindowHeight = window.innerHeight;
-    let stopped = false;
-    let resizeTimer: number | undefined;
-    let pendingResize: { reason: string; details: Record<string, unknown> } | null = null;
-    const stopForResize = (reason: string, details: Record<string, unknown>) => {
-      if (stopped || replayVideoRef.current !== runtime) {
-        return;
-      }
-      stopped = true;
-      reportReplayVideoDebug(runtime.platform, "resize-guard-stopped", {
-        reason,
-        baselineWidth,
-        baselineHeight,
-        ...details
-      });
-      void stopReplayVideoForDraft(null, { retainForLater: true, reason: "resize", resumeAfterResize: true });
-    };
-    const scheduleResizeStop = (reason: string, details: Record<string, unknown>) => {
-      pendingResize = { reason, details };
-      if (resizeTimer) {
-        window.clearTimeout(resizeTimer);
-      }
-      resizeTimer = window.setTimeout(() => {
-        resizeTimer = undefined;
-        const pending = pendingResize;
-        pendingResize = null;
-        if (!pending) {
-          return;
-        }
-        stopForResize(pending.reason, pending.details);
-      }, REPLAY_VIDEO_RESIZE_GUARD_MS);
-    };
-    const onWindowResize = () => {
-      const nextWidth = window.innerWidth;
-      const nextHeight = window.innerHeight;
-      const windowMoved = Math.abs(nextWidth - lastWindowWidth) > REPLAY_VIDEO_RESIZE_DELTA_PX ||
-        Math.abs(nextHeight - lastWindowHeight) > REPLAY_VIDEO_RESIZE_DELTA_PX;
-      lastWindowWidth = nextWidth;
-      lastWindowHeight = nextHeight;
-      if (!windowMoved) {
-        return;
-      }
-      scheduleResizeStop("window-resize", {
-        innerWidth: window.innerWidth,
-        innerHeight: window.innerHeight,
-        outerWidth: window.outerWidth,
-        outerHeight: window.outerHeight
-      });
-    };
-    window.addEventListener("resize", onWindowResize);
-    runtime.resizeGuardCleanup = () => {
-      window.removeEventListener("resize", onWindowResize);
-      if (resizeTimer) {
-        window.clearTimeout(resizeTimer);
-      }
-    };
-  }
-
-  async function attachReplayVideoToDraft(draft: MatchDraft, video: ReplayVideoAsset): Promise<void> {
-    if (draft.keepReplay === false) {
-      takePendingReplayHotkeyFlags(video);
-      await window.riftlite.discardReplayVideo(video).catch(() => undefined);
+  async function attachReplayVideoToDraft(draft: MatchDraft, segments: ReplayVideoAsset[]): Promise<void> {
+    const sources = segments.filter((segment) => segment.platform === draft.platform);
+    if (!sources.length) return;
+    const video = draft.keepReplay === false ? null : await mergedReplayVideoForDraft(draft, sources);
+    const sourceStarts = new Set(sources.map((segment) => segment.startedAt));
+    const bookmarks = pendingReplayHotkeyFlagsRef.current
+      .filter((item) => item.platform === draft.platform && sourceStarts.has(item.sourceStartedAt));
+    if (!video) {
+      consumePendingReplayFlags(bookmarks.map((item) => item.flag));
+      await Promise.allSettled(sources.map((segment) => window.riftlite.discardReplayVideo(segment)));
       showActionFeedback("Video replay discarded for this match.");
       return;
     }
-    let saved = await window.riftlite.attachReplayVideo(draft.id, video);
+    const hotkeyFlags = bookmarks.map((item) => targetLiveFlagToVideo(item.flag, video, `replay-${draft.id}`, item.sourceStartedAt));
+    const saved = await window.riftlite.attachReplayVideo(draft.id, video, hotkeyFlags);
     if (!saved) {
       throw new Error("The replay record was not ready after video finalization.");
     }
-    const hotkeyFlags = takePendingReplayHotkeyFlags(video);
-    if (hotkeyFlags.length) {
-      saved = await window.riftlite.saveReplay({
-        ...saved,
-        schemaVersion: 5,
-        flags: mergeReplayFlags(saved.flags, hotkeyFlags)
-      });
+    // Keep every original if the join failed or the store retained a different recording.
+    const attached = saved.video?.path === video.path;
+    if (attached && sources.every((segment) => segment.path !== video.path)) {
+      await Promise.allSettled(sources.map((segment) => window.riftlite.discardReplayVideo(segment)));
     }
-    setReplays(await window.riftlite.getReplays());
+    consumePendingReplayFlags(hotkeyFlags);
+    setReplays((current) => upsertReplayPreservingOrder(current, saved));
+    if (!attached) {
+      showActionFeedback("The match kept its existing recording.");
+      return;
+    }
     showActionFeedback(hotkeyFlags.length
-      ? `Video replay attached (${formatBytes(video.sizeBytes)}), with ${hotkeyFlags.length} review flag${hotkeyFlags.length === 1 ? "" : "s"}.`
+      ? `Video replay attached (${formatBytes(video.sizeBytes)}), with ${hotkeyFlags.length} play bookmark${hotkeyFlags.length === 1 ? "" : "s"}.`
       : `Video replay attached (${formatBytes(video.sizeBytes)}).`);
   }
 
   async function mergedReplayVideoForDraft(draft: MatchDraft, segments: ReplayVideoAsset[]): Promise<ReplayVideoAsset> {
-    const usableSegments = segments.filter((segment) => segment.platform === draft.platform);
-    if (usableSegments.length <= 1) {
-      return usableSegments[0] ?? segments[0]!;
-    }
+    if (segments.length === 1) return segments[0];
     try {
-      const merged = await window.riftlite.mergeReplayVideos(usableSegments, {
+      const merged = await window.riftlite.mergeReplayVideos(segments, {
         platform: draft.platform,
         title: `${draft.myChampion || "RiftLite"} vs ${draft.opponentChampion || "opponent"}`,
-        quality: usableSegments[0]?.quality || settingsRef.current?.replayVideoQuality || "sharp"
+        quality: segments[0].quality || settingsRef.current?.replayVideoQuality || "sharp"
       });
-      await Promise.allSettled(usableSegments.map((segment) => window.riftlite.discardReplayVideo(segment)));
       reportReplayVideoDebug(draft.platform, "segments-merged", {
-        segmentCount: usableSegments.length,
+        segmentCount: segments.length,
         sizeBytes: merged.sizeBytes
       });
       return merged;
     } catch (error) {
       reportReplayVideoDebug(draft.platform, "segment-merge-failed", {
-        segmentCount: usableSegments.length,
+        segmentCount: segments.length,
         message: error instanceof Error ? error.message : String(error)
       });
       showActionFeedback("Replay segments were saved, but could not be merged. Attaching the earliest playable segment.");
-      return usableSegments[0] ?? usableSegments.at(-1)!;
+      return segments[0];
     }
   }
 
@@ -7478,41 +7404,6 @@ function App() {
     return matched.map((segment) => segment.video);
   }
 
-  function scheduleReplayVideoResizeResume(platform: GamePlatform): void {
-    if (replayVideoResizeResumeTimerRef.current) {
-      window.clearTimeout(replayVideoResizeResumeTimerRef.current);
-    }
-    reportReplayVideoDebug(platform, "resize-resume-queued");
-    replayVideoResizeResumeTimerRef.current = window.setTimeout(() => {
-      replayVideoResizeResumeTimerRef.current = undefined;
-      const currentSettings = settingsRef.current;
-      if (
-        replayVideoRef.current ||
-        activeViewRef.current !== "play" ||
-        !currentSettings?.replayCaptureEnabled ||
-        !currentSettings.replayVideoEnabled
-      ) {
-        return;
-      }
-      const baseEvent = lastReplayStartEventRef.current;
-      const restartEvent: CaptureEvent = {
-        id: `${platform}-replay-video-resume-${Date.now()}`,
-        platform,
-        kind: "match-start",
-        capturedAt: new Date().toISOString(),
-        url: GAME_URLS[platform],
-        payload: {
-          ...(baseEvent?.platform === platform ? baseEvent.payload : {}),
-          reason: "replay-video-resize-resume"
-        }
-      };
-      reportReplayVideoDebug(platform, "resize-resuming", {
-        retainedSegments: pendingReplayVideoSegmentsRef.current.filter((segment) => segment.video.platform === platform).length
-      });
-      void maybeStartReplayVideo(restartEvent);
-    }, REPLAY_VIDEO_RESIZE_RESUME_MS);
-  }
-
   function replayStartEventAfterRuntime(runtime: ReplayVideoRuntime, draft: MatchDraft | null): CaptureEvent | null {
     const pendingStart = lastReplayStartEventRef.current;
     if (!pendingStart || pendingStart.kind !== "match-start" || pendingStart.platform !== runtime.platform) {
@@ -7559,26 +7450,22 @@ function App() {
 
   async function stopReplayVideoForDraft(
     draft: MatchDraft | null,
-    options: { retainForLater?: boolean; reason?: string; resumeAfterResize?: boolean } = {}
+    options: { retainForLater?: boolean; reason?: string } = {}
   ): Promise<void> {
-    if (draft && replayVideoResizeResumeTimerRef.current) {
-      window.clearTimeout(replayVideoResizeResumeTimerRef.current);
-      replayVideoResizeResumeTimerRef.current = undefined;
-    }
     const runtime = replayVideoRef.current;
-    if (!runtime) {
+    if (!runtime || (draft && draft.platform !== runtime.platform)) {
       const pendingSegments = draft ? await takeReplayVideoSegmentsForDraft(draft) : [];
       if (draft && pendingSegments.length) {
-        const video = await mergedReplayVideoForDraft(draft, pendingSegments);
-        await attachReplayVideoToDraft(draft, video);
+        await attachReplayVideoToDraft(draft, pendingSegments);
       }
       return;
     }
     const rolloverStartEvent = draft ? replayStartEventAfterRuntime(runtime, draft) : null;
     replayVideoRef.current = null;
+    // Claim the previous match's segments before another recorder can produce any.
+    const retainedSegments = draft ? takeReplayVideoSegmentsForDraft(draft) : Promise.resolve([]);
     await stopReplayShadowClipRuntime();
     window.clearInterval(runtime.timer);
-    runtime.resizeGuardCleanup?.();
     runtime.failureGuardCleanup?.();
     if (runtime.videoFrameCallbackId !== undefined && runtime.sourceVideo?.cancelVideoFrameCallback) {
       runtime.sourceVideo.cancelVideoFrameCallback(runtime.videoFrameCallbackId);
@@ -7599,8 +7486,8 @@ function App() {
           reason: options.reason
         });
       }
-      await runtime.writeChain.catch(() => undefined);
-      await Promise.allSettled(runtime.pendingWrites);
+      const endedAt = new Date().toISOString();
+      const durationMs = Date.now() - runtime.startedMs;
       runtime.sourceStream?.getTracks().forEach((track) => track.stop());
       runtime.micStream?.getTracks().forEach((track) => track.stop());
       await runtime.audioContext?.close().catch(() => undefined);
@@ -7611,12 +7498,21 @@ function App() {
       if (runtime.stream !== runtime.sourceStream) {
         runtime.stream.getTracks().forEach((track) => track.stop());
       }
-      const endedAt = new Date().toISOString();
+      if (rolloverStartEvent && !replayVideoRef.current) {
+        reportReplayVideoDebug(rolloverStartEvent.platform, "rollover-resuming", { previousMatchId: draft?.id });
+        void maybeStartReplayVideo({
+          ...rolloverStartEvent,
+          payload: { ...rolloverStartEvent.payload, reason: "replay-video-rollover-resume" }
+        });
+      }
+      // A slow write or deferred conversion belongs to the old session only.
+      await runtime.writeChain.catch(() => undefined);
+      await Promise.allSettled(runtime.pendingWrites);
       const video = await window.riftlite.finishReplayVideoCapture(runtime.session.id, {
         platform: runtime.platform,
         startedAt: runtime.startedAt,
         endedAt,
-        durationMs: Date.now() - runtime.startedMs,
+        durationMs,
         width: runtime.width,
         height: runtime.height,
         fps: runtime.profile.fps,
@@ -7627,13 +7523,12 @@ function App() {
         quality: runtime.quality,
         mimeType: runtime.fileMimeType,
         source: runtime.source,
+        normalizeNativeHigh: runtime.quality === "youtube" && runtime.source === "game-frame-direct" && !runtime.canvas,
         hasAudio: runtime.hasAudio
       });
       if (draft) {
-        const retainedSegments = await takeReplayVideoSegmentsForDraft(draft);
         const currentSegment = pendingReplayVideoSegment(video, runtime.startEvent, "current-runtime");
-        const finalVideo = await mergedReplayVideoForDraft(draft, [...retainedSegments, currentSegment.video]);
-        await attachReplayVideoToDraft(draft, finalVideo);
+        await attachReplayVideoToDraft(draft, [...await retainedSegments, currentSegment.video]);
       } else if (options.retainForLater) {
         const retainedSegment = pendingReplayVideoSegment(video, runtime.startEvent, options.reason);
         pendingReplayVideoSegmentsRef.current = [
@@ -7641,12 +7536,7 @@ function App() {
           retainedSegment
         ];
         pendingReplayVideoRef.current = retainedSegment;
-        if (!options.resumeAfterResize) {
-          showActionFeedback("Partial video replay saved and will attach when the match review appears.");
-        }
-        if (options.resumeAfterResize) {
-          scheduleReplayVideoResizeResume(video.platform);
-        }
+        showActionFeedback("Partial video replay saved and will attach when the match review appears.");
       }
     } catch (error) {
       reportReplayVideoDebug(runtime.platform, "stop-attach-failed", {
@@ -7657,23 +7547,12 @@ function App() {
       });
       showActionFeedback("Video replay stopped, but the video could not be attached.");
     }
-    if (rolloverStartEvent && !replayVideoRef.current) {
-      reportReplayVideoDebug(rolloverStartEvent.platform, "rollover-resuming", {
-        previousMatchId: draft?.id
-      });
-      void maybeStartReplayVideo({
-        ...rolloverStartEvent,
-        payload: {
-          ...rolloverStartEvent.payload,
-          reason: "replay-video-rollover-resume"
-        }
-      });
-    }
   }
 
   const viewTitle = {
     home: "Home",
     "new-player": "Learn Riftbound",
+    coaches: "Coaches",
     play: "Play",
     insights: "Insights",
     scorepad: "Scorepad",
@@ -7700,6 +7579,7 @@ function App() {
   const viewDescription = {
     home: "Your RiftLite launchpad for playing, reviewing, decks, community data, and social tools.",
     "new-player": "Learn the rules, practise a guided game and find your first deck.",
+    coaches: "One-to-one coaching for Riftbound players.",
     play: "Embedded capture is active automatically for TCGA and Atlas.",
     insights: "Explore your deck structure, observed card use, and matchup patterns. Replay Coach is currently being refined.",
     scorepad: "Score table games or quick-log event matches without sending them to public community stats.",
@@ -7732,6 +7612,12 @@ function App() {
   const showUpdatePrompt =
     (updateStatus.state === "available" || updateStatus.state === "downloading" || updateStatus.state === "downloaded") &&
     updatePromptDismissedFor !== updatePromptKey;
+  const readyNotice = postgame.notice;
+  const reviewBreakdownGameNumber = breakdownGameForReview(reviewDraft, readyNotice);
+  const readyMatch = readyNotice?.matchId ? matches.find(match => match.id === readyNotice.matchId) : undefined;
+  const showBreakdownNotice = readyNotice && !reviewDraft && !postgame.opened && !gameDetailsTarget
+    && !firstRunModalOpen && !rulesSearchOpen && !releaseNotesOpen && !showUpdatePrompt
+    && !readyMatch?.deletedAt && readyMatch?.keepReplay !== false;
   const showHomeThemeIntro = homeThemeIntroState?.status === "pending"
     && !firstRunModalOpen
     && activeView === "home"
@@ -7742,7 +7628,7 @@ function App() {
     && !showUpdatePrompt
     && !reviewDraft
     && !atlasRecoverySuggested
-    && !captureNotice;
+    && !captureNotice && !showBreakdownNotice;
   const showTrainingLabsIntro = trainingLabsIntroState?.status === "pending"
     && !firstRunModalOpen
     && activeView === "home"
@@ -7751,7 +7637,7 @@ function App() {
     && !showUpdatePrompt
     && !reviewDraft
     && !atlasRecoverySuggested
-    && !captureNotice;
+    && !captureNotice && !showBreakdownNotice;
   const navOwner = navigationOwner({
     view: activeView,
     deckFocus: deckFocusTarget,
@@ -7954,7 +7840,7 @@ function App() {
               </button>
             </div>
           ) : null}
-          {activeView === "play" ? <PlayCaptureStatus
+          {activeView === "play" ? <PlayCaptureStatus platform={activePlatform}
             {...recordingForNextGame(settings, activePlatform, webReplayDiagnostics?.accountVerified)}
             webCapturing={activePlatform === "atlas" && Boolean(webReplayDiagnostics?.activeCapture)}
             {...playRecordingState}
@@ -8118,7 +8004,21 @@ function App() {
               />
             ) : null}
             {enhancedInsightSessionActive ? (
-              <LiveDecisionMarker onMark={addReplayReviewFlagFromHotkey} />
+              <LiveDecisionMarker
+                key={enhancedInsightLiveSessionRef.current?.sessionStartedAt}
+                onMark={() => bookmarkLivePlay("button")}
+                onNoteChange={updateLiveBookmarkNote}
+                onSavePractice={activePlatform === "atlas" ? (flagId, question) => {
+                  const pending = pendingEnhancedInsightMarkersRef.current.find(item => item.platform === "atlas" && item.decision.replayFlagId === flagId);
+                  if (!pending) return false;
+                  try {
+                    savePracticeMoment({ capturedAt:pending.sessionStartedAt, markerId:pending.decision.id, gameNumber:pending.decision.gameNumber || 1,
+                      anchor:{at:Date.parse(pending.decision.capturedAt || pending.decision.createdAt)}, label:"Play bookmark", question:question.trim(), savedAt:Date.now() });
+                    showActionFeedback("Moment saved for practice on Home."); return true;
+                  } catch { return false; }
+                } : undefined}
+                onReturnToGame={() => focusGameWebviewInput(activePlatformRef.current)}
+              />
             ) : null}
           </div>
           {DECK_TRACKER_FEATURE_ENABLED && settings.deckTrackerEnabled ? (
@@ -8300,11 +8200,27 @@ function App() {
               battlefields={battlefields}
               previousFlags={previousMatchFlags}
               enhancedInsightsPostGamePromptEnabled={settings.enhancedInsightsPostGamePromptEnabled !== false}
+              breakdownGameNumber={reviewBreakdownGameNumber}
+              onViewBreakdown={reviewBreakdownGameNumber === undefined ? undefined
+                : () => postgame.openDraft(reviewDraft, reviewBreakdownGameNumber)}
               onReviewLater={dismissReviewDraft}
               onDelete={deleteReviewDraft}
               onConfirm={confirmDraft}
           onChange={setReviewDraft}
         />
+      ) : null}
+      {postgame.opened && postgameMatch && !firstRunModalOpen ? (
+        <AtlasGameLogDialog key={`postgame-breakdown:${postgame.opened.match.id}`} initialView="breakdown"
+          reviewId={postgame.opened.match.id}
+          initialGameNumber={postgame.opened.gameNumber} match={postgameMatch} segments={postgameSegments}
+          returnToMatchReview={reviewDraft?.id === postgame.opened.match.id}
+          previewInput={postgameReplay ? undefined : postgame.opened.previewInput}
+          canSeek={(n, a) => !reviewDraft && !!atlasBreakdownVideoMoment(postgameMatch, postgameSegments, n, a.at)}
+          onSeek={(n, a) => {
+            const moment = atlasBreakdownVideoMoment(postgameMatch, postgameSegments, n, a.at);
+            if (moment && !reviewDraft) { postgame.close(); openReplayAt(moment.replayId, moment.timeMs); }
+          }}
+          onClose={postgame.close} />
       ) : null}
       {showUpdatePrompt && !firstRunModalOpen ? (
         <UpdatePrompt
@@ -8432,7 +8348,21 @@ function App() {
           </button>
         </aside>
       ) : null}
-      {captureNotice ? (
+      {showBreakdownNotice && readyNotice ? (
+        <AtlasBreakdownReadyNotice gameNumber={readyNotice.gameNumber} preview={!readyNotice.matchId}
+          matchup={[readyNotice.myChampion, readyNotice.opponentChampion].filter(Boolean).join(" vs ")}
+          opening={postgame.opening}
+          onSave={() => {
+            try {
+              savePracticeMoment({ matchId:readyNotice.matchId, capturedAt:readyNotice.sessionStartedAt, gameNumber:readyNotice.gameNumber,
+                label:`Review Game ${readyNotice.gameNumber}`, question:"", savedAt:Date.now() });
+              postgame.dismiss(); showActionFeedback("Game saved for practice on Home.");
+            } catch { showActionFeedback("Couldn’t save this game for practice. Try again."); }
+          }}
+          onOpen={() => void postgame.openNotice(readyNotice, matches, window.riftlite, showActionFeedback)}
+          onDismiss={postgame.dismiss} />
+      ) : null}
+      {captureNotice && !showBreakdownNotice ? (
         <div className="capture-progress-notice" role="status" aria-live="polite">
           <div className="capture-progress-icon"><Activity size={18} /></div>
           <div>
@@ -8442,7 +8372,7 @@ function App() {
         </div>
       ) : null}
       {actionFeedback ? (
-        <div className="action-feedback" role="status" aria-live="polite">
+        <div className="action-feedback" data-breakdown-ready={showBreakdownNotice || undefined} role="status" aria-live="polite">
           <Check size={16} />
           <span>{actionFeedback}</span>
         </div>
@@ -8680,6 +8610,7 @@ function navigationIcon(id: string): React.ReactNode {
   switch (id) {
     case "home": return <Home size={19} />;
     case "new-player": return <BookOpen size={19} />;
+    case "coaches": return <MessageCircle size={19} />;
     case "play": return <Play size={19} />;
     case "insights": return <Lightbulb size={19} />;
     case "review":
@@ -8802,7 +8733,7 @@ function NavButton({
       type="button"
       className={`nav-item ${active ? "active" : ""}`}
       data-nav-id={itemId}
-      title={title}
+      title={itemId === "coaches" ? `${title} · Coming soon` : title}
       aria-current={active && !ariaHasPopup ? "page" : undefined}
       aria-controls={ariaControls}
       aria-expanded={ariaExpanded}
@@ -8810,6 +8741,7 @@ function NavButton({
       onClick={onClick}
     >
       {icon}<span>{title}</span>
+      {itemId === "coaches" && <span className="coaches-nav-status">Coming soon</span>}
       {badge ? <span className="nav-status-badge" data-tone={badgeTone}>{badge > 99 ? "99+" : badge}</span> : null}
     </button>
   );
@@ -9937,9 +9869,7 @@ function homeOfficialDeckArtSources(deck: SavedDeck | null): string[] {
   const highCopyCards = [...(snapshot?.mainDeck ?? [])]
     .sort((left, right) => right.qty - left.qty);
   const registrySources = [snapshot?.legendEntry, ...matchingLegendCards, ...highCopyCards]
-    .map((card) => card
-      ? resolveBundledReplayCardImage(card.cardId || "") || resolveBundledReplayCardImage(card.imageUrl || "")
-      : "")
+    .map((card) => card ? resolveBundledDeckArtwork(card) : "")
     .filter(Boolean);
   return Array.from(new Set([...registrySources, legendImageUrl(legend)].filter(Boolean)));
 }
@@ -10062,6 +9992,7 @@ function HomeView({
   activeTestingSession,
   onNavigate,
   onPlayPlatform,
+  onOpenReplay,
   onOpenReplayForMatch,
   onOpenGameDetails
 }: {
@@ -10075,6 +10006,7 @@ function HomeView({
   activeTestingSession: TestingSession | null;
   onNavigate: (view: ActiveView, options?: NavigationOptions) => void;
   onPlayPlatform: (platform: GamePlatform) => void;
+  onOpenReplay: (id:string, timeMs?:number) => void;
   onOpenReplayForMatch: (matchId: string) => void;
   onOpenGameDetails: (target: GameDetailsTarget) => void;
 }) {
@@ -10535,6 +10467,7 @@ function HomeView({
 
       <section className="modern-home-layout" data-live-takeover={Boolean(activeLiveTakeover)}>
         <div className="modern-home-main">
+          <PracticeQueuePanel matches={matches} replays={replays} onOpenReplay={onOpenReplay} />
           <section className="modern-home-feature-row" aria-label="Deck tools">
             <article className="modern-panel modern-deck-glance">
               <div className="modern-deck-glance-copy">
@@ -10629,7 +10562,7 @@ function HomeView({
             <div className="modern-match-list">
               {recentMatches.length ? recentMatches.map((match) => {
                 const replay = replayByMatch.get(match.id);
-                const replayKind = replay ? replayHealthKind(replay) : null;
+                const replayKind = replayMediaKind(replay, match);
                 return (
                   <div className="modern-match-row" key={match.id}>
                     <span className="modern-result-icon" data-result={match.result}>{match.result === "Win" ? <Check size={18} /> : match.result === "Loss" ? <X size={18} /> : <Activity size={18} />}</span>
@@ -10640,11 +10573,13 @@ function HomeView({
                     <strong className="modern-match-result" data-result={match.result}>{match.result} {displayMatchRecord(match) || match.score}</strong>
                     <button
                       className="modern-media-chip"
-                      data-health={replayKind ?? "none"}
-                      disabled={!replay}
-                      onClick={() => replay ? onOpenReplayForMatch(match.id) : undefined}
+                      data-health={replayKind}
+                      onClick={() => {
+                        if ((replayKind === "video" || replayKind === "partial" || replayKind === "frames") && replay) onOpenReplayForMatch(match.id);
+                        else onOpenGameDetails({kind:"match", id:match.id, openAsset:replayKind === "log" || replayKind === "web" ? replayKind : undefined});
+                      }}
                     >
-                      {replayKind ? replayHealthLabel(replayKind) : "Match only"}
+                      {replayKind === "web" ? "Watch replay" : replayKind === "video" ? "Watch video" : replayKind === "log" ? "Open game log" : replayMediaLabels[replayKind]}
                     </button>
                   </div>
                 );
@@ -12814,6 +12749,7 @@ function DashboardView({
         activeTestingSession={activeTestingSession}
         onNavigate={onNavigate}
         onPlayPlatform={onPlayPlatform}
+        onOpenReplay={onOpenReplay}
         onOpenReplayForMatch={onOpenReplayForMatch}
         onOpenGameDetails={onOpenGameDetails}
       />
@@ -12879,6 +12815,9 @@ function DashboardView({
   if (view === "matchup-lab") {
     return <MatchupLabView matches={visibleMatches} communityMatches={communityMatches} decks={decks} replays={replays} settings={settings} onNavigate={onNavigate} onRefreshCommunity={onRefreshCommunity} />;
   }
+  if (view === "coaches") {
+    return <CoachesComingSoon />;
+  }
   if (view === "spotlight") {
     return <SpotlightView initialSpotlightId={spotlightTargetId} />;
   }
@@ -12900,7 +12839,7 @@ function DashboardView({
     return (
       <ReplayView
         onOpenGameDetails={onOpenGameDetails}
-        deliveryAttentionCount={webReplayDiagnostics?.queue.filter((item) => item.stage === "failed" || item.stage === "paused" || item.recommendedAction === "review-result" || item.discordShareStatus === "failed" || item.discordShareStatus === "partial").length ?? 0}
+        deliveryAttentionCount={webReplayDiagnostics?.queue.filter(webReplayActivityNeedsAttention).length ?? 0}
         deliveryControls={<WebReplayUploadCentre {...replayDeliveryControls} />}
         onNavigate={onNavigate}
         onReview={onReview}
@@ -12937,7 +12876,7 @@ function DashboardView({
     ) : (
       <ReplayView
         onOpenGameDetails={onOpenGameDetails}
-        deliveryAttentionCount={webReplayDiagnostics?.queue.filter((item) => item.stage === "failed" || item.stage === "paused" || item.recommendedAction === "review-result" || item.discordShareStatus === "failed" || item.discordShareStatus === "partial").length ?? 0}
+        deliveryAttentionCount={webReplayDiagnostics?.queue.filter(webReplayActivityNeedsAttention).length ?? 0}
         deliveryControls={<WebReplayUploadCentre {...replayDeliveryControls} />}
         onNavigate={onNavigate}
         onReview={onReview}
@@ -13113,6 +13052,9 @@ function webReplayCentreStatus(settings: UserSettings, diagnostics: WebReplayUpl
     return { tone: "attention", title: "Replay capture is off", detail: "Your provider choices are preserved. Resume replay capture to deliver new games automatically." };
   }
   if (diagnostics?.state === "error" || diagnostics?.state === "blocked") {
+    if (diagnostics.state === "error" && diagnostics.captureError && diagnostics.summary === diagnostics.captureError) {
+      return { tone: "attention", title: "Recording issue", detail: replayDeliveryErrorMessage(diagnostics.captureError) };
+    }
     return {
       tone: "attention",
       title: diagnostics.state === "blocked" ? "Web Replay delivery is blocked" : "Web Replay needs attention",
@@ -13189,13 +13131,13 @@ function WebReplayUploadCentre({
     }
   });
   const deliveryStatus = webReplayCentreStatus(settings, diagnostics, diagnosticsError);
-  const sharingAttention = diagnostics?.queue.some((item) => item.discordShareStatus === "failed" || item.discordShareStatus === "partial");
+  const sharingAttention = diagnostics?.queue.some((item) => item.stage === "ready" && webReplayActivityNeedsAttention(item));
   const status = sharingAttention ? { tone: "attention" as const, title: "Replay delivery needs attention", detail: "Check the upload and Discord status below. Replays marked Ready are already available to watch." } : deliveryStatus;
   const [controlsExpanded, setControlsExpanded] = useState(true);
   const [controlPanel, setControlPanel] = useState<"activity" | "diagnostics">("activity");
   const [showAllActivity, setShowAllActivity] = useState(false);
-  const keepLocalBatchRunning = useRef(false);
-  const [keepLocalProgress, setKeepLocalProgress] = useState({ completed: 0, total: 0 });
+  const stopBatchRunning = useRef(false);
+  const [stopProgress, setStopProgress] = useState({ completed: 0, total: 0 });
   const totals = webReplayQueueTotals(diagnostics);
   const atlasEnabled = webReplayPlatformEnabled(settings, "atlas");
   const tcgaEnabled = webReplayPlatformEnabled(settings, "tcga");
@@ -13204,9 +13146,12 @@ function WebReplayUploadCentre({
   const queue = (diagnostics?.queue ?? [])
     .filter((item) => webReplayActivityItemVisible(item, dismissedWarningKeys));
   const visibleQueue = showAllActivity ? queue : queue.slice(0, 6);
-  const keepLocalCandidates = webReplayKeepLocalCandidates(diagnostics?.queue ?? []);
-  const partialReadyCount = queue.filter((item) => item.stage === "ready" && item.partialWarnings?.length).length;
-  const hasRetryableQueueItem = queue.some((item) => item.recommendedAction === "retry" || item.discordShareStatus === "failed" || item.discordShareStatus === "partial");
+  const stopCandidates = webReplayStopCandidates(diagnostics?.queue ?? []);
+  const clearableWarnings = queue.filter(webReplayCanClearActivity);
+  const attentionCount = queue.filter(webReplayActivityNeedsAttention).length;
+  const waitingCount = queue.length - attentionCount - clearableWarnings.length;
+  const hasRetryableQueueItem = queue.some((item) => item.recommendedAction !== "review-result"
+    && (item.recommendedAction === "retry" || item.discordShareStatus === "failed" || item.discordShareStatus === "partial"));
   const selectedDiscordHubs = activeDiscordReplayHubIds(settings);
   const anyUploadEnabled = atlasEnabled || tcgaEnabled;
   // Passive status polling must never temporarily prevent consent revocation
@@ -13339,54 +13284,59 @@ function WebReplayUploadCentre({
     }
   }
 
-  async function keepAllLocalOnly() {
-    if (busy || keepLocalBatchRunning.current || !keepLocalCandidates.length) return;
-    const selection = keepLocalCandidates;
+  async function stopAllDeliveries() {
+    if (busy || stopBatchRunning.current || !stopCandidates.length) return;
+    const selection = stopCandidates;
+    const uploads = selection.filter((item) => item.delivery === "upload").length;
+    const shares = selection.length - uploads;
+    const actions = [
+      uploads && `Keep ${uploads} queued replay upload${uploads === 1 ? "" : "s"} local.`,
+      shares && `Stop automatic Discord sharing for ${shares} online replay${shares === 1 ? "" : "s"}.`
+    ].filter(Boolean).join("\n");
     if (!window.confirm(
-      `Keep all ${selection.length} eligible captures locally only?\n\nThis includes failed and waiting uploads throughout Upload activity, including rows not currently shown. Their matches, local replays, and captures stay on this device. These uploads will be removed from the queue and will no longer retry automatically.\n\nActive uploads and completed online replays are excluded.`
+      `Stop all queued deliveries?\n\n${actions}\n\nTransfers already in progress will finish. Your recordings, online replays and existing Discord posts are kept. New games will use your usual settings.`
     )) return;
-    keepLocalBatchRunning.current = true;
-    setBusyAction("keep-all-local");
-    setKeepLocalProgress({ completed: 0, total: selection.length });
+    stopBatchRunning.current = true;
+    setBusyAction("stop-all");
+    setStopProgress({ completed: 0, total: selection.length });
     setActionError("");
     setNotice("");
     try {
-      const result = await keepWebReplayUploadsLocalOnly(
+      const result = await stopWebReplayDeliveries(
         selection,
-        (captureSessionId) => window.riftlite.removeWebReplayUploadFromQueue(captureSessionId),
-        (completed, total) => setKeepLocalProgress({ completed, total })
+        (item) => item.delivery === "discord"
+          ? window.riftlite.stopWebReplayDiscordRetries(item.captureSessionId)
+          : window.riftlite.removeWebReplayUploadFromQueue(item.captureSessionId),
+        (completed, total) => setStopProgress({ completed, total })
       );
-      setNotice(result.keptCount
-        ? `${result.keptCount} upload${result.keptCount === 1 ? " was" : "s were"} removed from the queue. Local matches, replays, and captures were kept.`
-        : "No uploads were removed.");
+      setNotice(`Stopped ${result.stoppedCount} queued deliver${result.stoppedCount === 1 ? "y" : "ies"}. Your replays are kept.`);
       if (result.failures.length) {
         const first = result.failures[0];
-        setActionError(`${result.failures.length} upload${result.failures.length === 1 ? " could" : "s could"} not be cleared. ${first.title}: ${first.error}`);
+        setActionError(`${result.failures.length} deliver${result.failures.length === 1 ? "y" : "ies"} could not be stopped. ${first.title}: ${first.error}`);
       }
       await onRefreshDiagnostics();
       onLibraryChanged();
     } catch (error) {
       setActionError(error instanceof Error ? error.message : "Upload activity could not be refreshed. Refresh to check the queue.");
     } finally {
-      keepLocalBatchRunning.current = false;
+      stopBatchRunning.current = false;
       setBusyAction("");
     }
   }
 
-  function dismissCompletedWarning(item: WebReplayUploadQueueItem) {
-    const key = webReplayReadyWarningDismissalKey(item);
-    if (!key) return;
-    setDismissedWarningKeys((current) => {
-      const next = addWebReplayWarningDismissal(current, key);
-      try {
-        window.localStorage.setItem(WEB_REPLAY_WARNING_DISMISSALS_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // The in-memory dismissal still works for this session.
-      }
-      return next;
-    });
+  function clearCompletedActivity(items: WebReplayUploadQueueItem[]) {
+    if (busy) return;
+    const keys = items.filter(webReplayCanClearActivity).map(webReplayReadyWarningDismissalKey);
+    if (!keys.length) return;
+    const next = addWebReplayWarningDismissals(dismissedWarningKeys, keys, diagnostics?.queue ?? []);
+    setDismissedWarningKeys(next);
     setActionError("");
-    setNotice("Removed from Upload activity. Your local match and replay, and the online replay, were not changed.");
+    try {
+      window.localStorage.setItem(WEB_REPLAY_WARNING_DISMISSALS_STORAGE_KEY, JSON.stringify(next));
+      setNotice(`Cleared ${keys.length} completed warning${keys.length === 1 ? "" : "s"} from activity. You can still open the replays in your library.`);
+    } catch {
+      setNotice("Cleared for this session. RiftLite couldn't save the dismissal on this device.");
+    }
   }
 
   if (presentation === "capture") return <div>
@@ -13444,7 +13394,7 @@ function WebReplayUploadCentre({
   const StatusIcon = status.tone === "ready" ? Check : status.tone === "working" ? Activity : status.tone === "attention" ? AlertTriangle : Cloud;
   return (
     <section
-      className="web-replay-control-centre"
+      className="web-replay-control-centre review-web-delivery"
       data-tone={status.tone}
       data-expanded={controlsExpanded}
       aria-busy={busy || diagnosticsRefreshing}
@@ -13487,8 +13437,8 @@ function WebReplayUploadCentre({
             <SlidersHorizontal size={15} />
             {controlsExpanded
               ? "Hide upload controls"
-              : partialReadyCount
-                ? `Manage uploads (${partialReadyCount} warning${partialReadyCount === 1 ? "" : "s"})`
+              : queue.length
+                ? `Manage uploads (${queue.length})`
                 : "Manage uploads"}
             <ChevronDown size={14} className="web-replay-controls-chevron" aria-hidden="true" />
           </button>
@@ -13499,9 +13449,9 @@ function WebReplayUploadCentre({
         <span data-enabled={atlasEnabled}><span className="review-web-health-dot" />Atlas {atlasEnabled ? "on" : "off"}</span>
         <span data-enabled={tcgaEnabled}><span className="review-web-health-dot" />TCGA {tcgaEnabled ? "on" : "off"}</span>
         <span><Shield size={12} />New replays: {settings.rawCapture.visibility}</span>
-        {totals.pending ? <button type="button" onClick={() => { setControlPanel("activity"); setControlsExpanded(true); }}><Activity size={12} />{totals.pending} active or waiting</button> : null}
-        {totals.failed ? <button type="button" data-attention="true" onClick={() => { setControlPanel("activity"); setControlsExpanded(true); }}><AlertTriangle size={12} />{totals.failed} failed</button> : null}
-        {partialReadyCount ? <button type="button" data-attention="true" onClick={() => { setControlPanel("activity"); setControlsExpanded(true); }}><AlertTriangle size={12} />{partialReadyCount} completed with warnings</button> : null}
+        {waitingCount > 0 ? <button type="button" onClick={() => { setControlPanel("activity"); setControlsExpanded(true); }}><Activity size={12} />{waitingCount} active or waiting</button> : null}
+        {attentionCount > 0 ? <button type="button" data-attention="true" onClick={() => { setControlPanel("activity"); setControlsExpanded(true); }}><AlertTriangle size={12} />{attentionCount} {attentionCount === 1 ? "needs" : "need"} attention</button> : null}
+        {clearableWarnings.length > 0 ? <button type="button" onClick={() => { setControlPanel("activity"); setControlsExpanded(true); }}><Check size={12} />{clearableWarnings.length} completed with warnings</button> : null}
       </div>
 
       {notice ? <div className="settings-note" role="status" aria-live="polite">{notice}</div> : null}
@@ -13509,7 +13459,7 @@ function WebReplayUploadCentre({
 
       <div className="web-replay-control-body" id="web-replay-upload-controls" hidden={!controlsExpanded}>
         <nav className="review-tabs review-web-control-tabs" aria-label="Upload controls">
-          <button type="button" aria-pressed={controlPanel === "activity"} aria-controls="review-web-activity" aria-label={queue.length ? `Activity, ${queue.length} uploads` : "Activity"} onClick={() => setControlPanel("activity")}><Activity size={14} />Activity{queue.length ? <span aria-hidden="true">{queue.length}</span> : null}</button>
+          <button type="button" aria-pressed={controlPanel === "activity"} aria-controls="review-web-activity" aria-label={queue.length ? `Activity, ${queue.length} upload${queue.length === 1 ? "" : "s"}` : "Activity"} onClick={() => setControlPanel("activity")}><Activity size={14} />Activity{queue.length ? <span aria-hidden="true">{queue.length}</span> : null}</button>
           <button type="button" aria-pressed={controlPanel === "diagnostics"} aria-controls="review-web-diagnostics" onClick={() => setControlPanel("diagnostics")}><Shield size={14} />Diagnostics</button>
         </nav>
         <div className="review-web-panel" id="review-web-activity" hidden={controlPanel !== "activity"}>
@@ -13518,20 +13468,16 @@ function WebReplayUploadCentre({
           <div className="web-replay-delivery-list-heading">
             <strong>Upload activity</strong>
             <div className="web-replay-delivery-list-tools">
-            <span>{totals.pending
-              ? `${totals.pending} active or waiting`
-              : totals.failed
-                ? `${totals.failed} needs attention`
-                : partialReadyCount
-                  ? `${partialReadyCount} completed with a warning`
-                  : `${queue.length} recent`}</span>
-            {keepLocalCandidates.length > 1 || busyAction === "keep-all-local" ? (
-              <button type="button" className="secondary" disabled={busy} onClick={() => void keepAllLocalOnly()}>
-                {busyAction === "keep-all-local"
-                  ? `Keeping local... ${keepLocalProgress.completed}/${keepLocalProgress.total}`
-                  : `Keep all local only (${keepLocalCandidates.length})`}
+              <button type="button" className="secondary" disabled={busy || !stopCandidates.length} onClick={() => void stopAllDeliveries()}
+                title="Stop queued uploads and Discord retries. Transfers in progress will finish.">
+                <Square size={13} />{busyAction === "stop-all"
+                  ? `Stopping… ${stopProgress.completed}/${stopProgress.total}`
+                  : `Stop all (${stopCandidates.length})`}
               </button>
-            ) : null}
+              <button type="button" className="secondary" disabled={busy || !clearableWarnings.length} onClick={() => clearCompletedActivity(clearableWarnings)}
+                title="Clear completed warnings. Stop or resolve outstanding deliveries to clear those too.">
+                <X size={14} />Clear all ({clearableWarnings.length})
+              </button>
             </div>
           </div>
           {visibleQueue.map((item) => {
@@ -13554,7 +13500,7 @@ function WebReplayUploadCentre({
                   <strong>{item.title}</strong>
                   <small>{item.platform === "atlas" ? "Rift Atlas" : "TCGA"} · {webReplayStageLabel(item)} · {webReplayDate(item.lastAttemptAt || item.capturedAt)}</small>
                   {friendlyError ? <p>{friendlyError}</p> : null}
-                  {item.discordShareError ? <p>Discord: {replayDeliveryErrorMessage(item.discordShareError)}</p> : null}
+                  {item.discordShareError && item.recommendedAction !== "review-result" ? <p>Discord: {replayDeliveryErrorMessage(item.discordShareError)}</p> : null}
                   {item.discordShareBlockedReason ? <small>Automatic Discord retries are paused. {item.discordShareBlockedReason === "result" ? "The website has not accepted this game's saved result yet." : "Retry after updating RiftLite or checking the destination setup."}</small> : null}
                   {item.recommendedAction === "review-result" ? <p>The interactive replay can be watched now. Review the result before posting it to Discord.</p> : null}
                   {item.nextRetryAt ? <small>{Date.parse(item.nextRetryAt) <= Date.now() ? "Waiting for the next retry pass" : `Automatic retry: ${webReplayDate(item.nextRetryAt)}`}</small> : null}
@@ -13574,17 +13520,17 @@ function WebReplayUploadCentre({
                     <button type="button" className="primary" disabled={busy} onClick={() => void uploadIncomplete(item)}><Upload size={14} /> Upload anyway</button>
                   ) : null}
                   {item.recommendedAction === "review-result" ? <button type="button" className="primary" onClick={() => onReviewResult?.(item)}>Review result</button> : null}
-                  {item.recommendedAction === "retry" || item.discordShareStatus === "failed" || item.discordShareStatus === "partial" || (item.operationInProgress === false && ["authenticating", "initializing", "uploading", "completing", "processing"].includes(item.stage)) ? (
+                  {item.recommendedAction !== "review-result" && (item.recommendedAction === "retry" || item.discordShareStatus === "failed" || item.discordShareStatus === "partial" || (item.operationInProgress === false && ["authenticating", "initializing", "uploading", "completing", "processing"].includes(item.stage))) ? (
                     <button type="button" className="primary" disabled={busy} onClick={() => void retryUploads()}><RotateCw size={14} /> Retry queued deliveries</button>
                   ) : null}
                   {webReplayQueueItemCanBeKeptLocalOnly(item) ? (
                     <button type="button" className="secondary" disabled={busy} onClick={() => void keepLocalOnly(item)}>{itemBusy ? "Removing..." : "Keep local only"}</button>
                   ) : null}
-                  {(item.processingStatus === "ready" || item.stage === "ready") && ["pending", "partial", "failed"].includes(item.discordShareStatus || "") ? (
+                  {webReplayDiscordCanBeStopped(item) ? (
                     <button type="button" className="secondary" disabled={busy || item.operationInProgress} onClick={() => void stopDiscordRetries(item)}>{itemBusy ? "Stopping..." : "Stop Discord retries"}</button>
                   ) : null}
-                  {webReplayReadyWarningDismissalKey(item) ? (
-                    <button type="button" className="secondary" onClick={() => dismissCompletedWarning(item)}><X size={14} /> Clear from activity</button>
+                  {webReplayCanClearActivity(item) ? (
+                    <button type="button" className="secondary" disabled={busy} onClick={() => clearCompletedActivity([item])}><X size={14} /> Clear from activity</button>
                   ) : null}
                 </div>
               </article>
@@ -17607,7 +17553,7 @@ function ScorepadView({
   async function pullPhoneLogs() {
     const link = await ensurePhoneLink();
     setPhoneStatus("Checking phone Scorepad inbox...");
-    const response = await fetch("https://www.riftlite.com/api/scorepad/inbox", {
+    const response = await fetch(`${scorepadOrigin()}/api/scorepad/inbox`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(link),
@@ -17643,7 +17589,7 @@ function ScorepadView({
     }
     let acknowledged = true;
     if (storedIds.length) {
-      acknowledged = await fetch("https://www.riftlite.com/api/scorepad/ack", {
+      acknowledged = await fetch(`${scorepadOrigin()}/api/scorepad/ack`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...link, ids: storedIds }),
@@ -18435,6 +18381,7 @@ function MatchesView({
               <details className="review-row-more" onClick={(event) => event.stopPropagation()}>
                 <summary aria-label={`More actions for match against ${match.opponentName || "unknown opponent"}`}>More <ChevronDown size={12} /></summary>
                 <div className="review-row-more-menu">
+                  {canReadAtlasMatchGameLog(match, replaySegmentsForMatch(match, replayByMatch)) ? <button className="secondary" onClick={() => setGameLogMatchId(match.id)}>Game breakdown</button> : null}
                   {!matchNeedsReview(match) ? <button className="secondary" onClick={() => onReview(match)}>Edit match</button> : null}
                   <button className="secondary review-delete-action" onClick={() => void onDelete(match.id)}><Trash2 size={14} /> Delete match</button>
                 </div>
@@ -18493,7 +18440,12 @@ function MatchesView({
         <AtlasMatchDeckDialog match={matchById.get(deckMatchId)!} onClose={() => setDeckMatchId("")} />
       ) : null}
       {gameLogMatch ? (
-        <AtlasGameLogDialog key={gameLogMatch.id} match={gameLogMatch} segments={gameLogSegments} onClose={() => setGameLogMatchId("")} />
+        <AtlasGameLogDialog key={gameLogMatch.id} initialView="breakdown" match={gameLogMatch} segments={gameLogSegments}
+          canSeek={(n,a) => !!atlasBreakdownVideoMoment(gameLogMatch, gameLogSegments, n, a.at)}
+          onSeek={(n,a) => {
+            const moment = atlasBreakdownVideoMoment(gameLogMatch, gameLogSegments, n, a.at);
+            if (moment) { setGameLogMatchId(""); onOpenGameDetails({kind:"replay", id:moment.replayId, tab:"media", timeMs:moment.timeMs}); }
+          }} onClose={() => setGameLogMatchId("")} />
       ) : null}
       {replayPickerMatch && replayPickerSegments.length > 1 ? (
         <ReplaySegmentPicker
@@ -19894,7 +19846,7 @@ function DecksView({
       setDeckQuery("");
       setStatus(choice?.mode === "separate" ? `Saved ${saved.title} with separate stats. Set it as your active deck before playing.` : `${choice?.mode === "update" ? "Updated" : "Imported"} ${saved.title}.`);
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : "Deck import failed.");
+      setStatus(deckImportErrorMessage(error));
     } finally {
       importBusyRef.current = false;
       setImportBusy(false);
@@ -19903,10 +19855,15 @@ function DecksView({
 
   async function refreshDeck(id: string) {
     setStatus("Refreshing deck...");
-    const refreshed = await window.riftlite.refreshDeck(id);
-    setSelectedId(refreshed.id);
-    await onDecksChanged();
-    setStatus(`Refreshed ${refreshed.title}.`);
+    try {
+      const refreshed = await window.riftlite.refreshDeck(id);
+      await onDecksChanged();
+      setStatus(refreshed.lastRefreshStatus === "failed"
+        ? `Could not refresh ${refreshed.title}. ${refreshed.lastRefreshError}`.trim()
+        : `Refreshed ${refreshed.title}.`);
+    } catch (error) {
+      setStatus(deckImportErrorMessage(error, "This deck could not be refreshed. Please try again."));
+    }
   }
 
   async function setActiveDeck(id: string) {
@@ -19935,7 +19892,7 @@ function DecksView({
           <button type="button" className="secondary" aria-pressed={importMode === "text"} data-active={importMode === "text"} onClick={() => setImportMode("text")}><FileText size={15} /> Text list</button>
         </div>
         <div className="deck-import-row" hidden={importMode !== "link"}>
-          <input aria-label="Public Piltover deck link" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://piltoverarchive.com/decks/view/..." />
+          <input aria-label="Public Piltover deck link" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://piltoverarchive.com/decks/..." />
           <button className="primary" disabled={!url.trim()} onClick={() => void importDeck()}>Import link</button>
         </div>
         <div className="text-deck-import" hidden={importMode !== "text"}>
@@ -20001,7 +19958,8 @@ function DeckDetail({ deck, focusTarget, onFocusChange, matches, active, onSetAc
   onDeckImported: (deckId: string, title: string) => void;
 }) {
   const snapshot = parseDeckSnapshot(deck.snapshotJson);
-  const needsRefresh = deckNeedsRefresh(snapshot);
+  const canRefresh = Boolean(piltoverDeckId(deck.sourceUrl));
+  const needsRefresh = canRefresh && deckNeedsRefresh(snapshot);
   const [dateFilter, setDateFilter] = useState<DateFilterValue>(DEFAULT_DATE_FILTER);
   const [seasonFilter, setSeasonFilter] = useState<CommunitySeasonId>(CURRENT_COMMUNITY_SEASON);
   const datedMatches = useMemo(() => matches.filter((match) => matchInCommunitySeason(match, seasonFilter) && isInDateFilter(match.capturedAt, dateFilter)), [matches, seasonFilter, dateFilter]);
@@ -20152,7 +20110,7 @@ function DeckDetail({ deck, focusTarget, onFocusChange, matches, active, onSetAc
             <button className="secondary" disabled={!titleDraft.trim() || titleDraft.trim() === deck.title} onClick={() => void saveDeckTitle()}>
               Save name
             </button>
-            <button className="secondary" onClick={onRefresh}>Refresh</button>
+            {canRefresh && <button className="secondary" onClick={onRefresh}>Refresh</button>}
             {deck.sourceUrl.startsWith("http") ? <button className="secondary" onClick={() => void window.riftlite.openExternalResource(deck.sourceUrl)}>Open source</button> : null}
             <button className="secondary danger" onClick={onDelete}>Remove</button>
           </div>
@@ -20680,6 +20638,7 @@ function DeckNotebookPanel({
             </button>
           </div>
         </div>
+        <DeckChecklist key={deck.id + deck.lastImportedAt} deckId={deck.id} />
         <label className="prep-context-selector">
           <span>Prepare against</span>
           <select value={prepLegend} onChange={(event) => setPrepLegend(event.target.value)}>
@@ -21806,6 +21765,12 @@ function ReplayView({
   onExportReplayMp4: (replayId: string, options: ReplayMp4ExportOptions) => Promise<string>;
   onExportReplayPresentationMp4: (replayId: string, payload: ReplayPresentationRecordingPayload) => Promise<string>;
 }) {
+  const hasDeliveryAttention = deliveryAttentionCount > 0;
+  const [deliveryActivityOpen, setDeliveryActivityOpen] = useState(hasDeliveryAttention);
+  useEffect(() => {
+    if (hasDeliveryAttention) setDeliveryActivityOpen(true);
+  }, [hasDeliveryAttention]);
+
   function openDeliveryActivity() {
     const activity = document.querySelector<HTMLDetailsElement>(".replay-library-activity");
     if (!activity) return;
@@ -21886,8 +21851,10 @@ function ReplayView({
         if (
           mediaFilter !== "all" &&
           (mediaFilter === "web"
-            ? !(hasReadyRiftLiteWebReplay(item.replay) || mergedLibrary.some((entry) => entry.replay?.id === item.replay.id && entry.cloudReplay?.status === "ready"))
-            : replayHealthKind(item.replay) !== mediaFilter)
+            ? !(replayMediaKind(item.replay, item.match) === "web" || mergedLibrary.some((entry) => entry.replay?.id === item.replay.id && entry.cloudReplay?.status === "ready"))
+            : mediaFilter === "video" ? !((item.replay.video?.path || item.replay.video?.url) && (item.replay.video?.containerFinalized !== false || item.replay.video?.normalizeNativeHigh))
+            : mediaFilter === "partial" ? !(item.replay.video?.containerFinalized === false && !item.replay.video.normalizeNativeHigh)
+            : mediaFilter === "frames" ? !item.replay.visualFrames?.length : replayMediaKind(item.replay, item.match) !== mediaFilter)
         ) {
           return false;
         }
@@ -22181,7 +22148,7 @@ function ReplayView({
       </header>
       {ownedCloud?.error ? <p className="settings-note warning replay-library-message" role="status">{ownedCloud.error} <button className="secondary" onClick={() => onNavigate("account")}>Check account</button></p> : null}
       {ownedCloud?.mayHaveMore ? <p className="muted replay-library-message">Showing the latest 100 online games alongside local history. <button className="secondary" onClick={() => onNavigate("web-replay")}>Open online library</button></p> : null}
-      <details className="replay-library-activity" open={deliveryAttentionCount > 0 || undefined}><summary>Upload activity &amp; issues{deliveryAttentionCount ? ` · ${deliveryAttentionCount} need attention` : ""}</summary>{deliveryControls}</details>
+      <details className="replay-library-activity" open={deliveryActivityOpen} onToggle={(event) => setDeliveryActivityOpen(event.currentTarget.open)}><summary>Upload activity &amp; issues{deliveryAttentionCount ? ` · ${deliveryAttentionCount} ${deliveryAttentionCount === 1 ? "needs" : "need"} attention` : ""}</summary>{deliveryControls}</details>
       <aside className="rail-card replay-browser review-surface">
         {!settings.replayCaptureEnabled ? (
           <div className="replay-disabled-banner">
@@ -22320,7 +22287,10 @@ function ReplayView({
                 <option value="frames">Frames</option>
                 <option value="partial">Partial</option>
                 <option value="web">Web replay</option>
-                <option value="missing">Missing media</option>
+                <option value="log">Game log only</option>
+                <option value="capture">Local capture</option>
+                <option value="record">Match record only</option>
+                <option value="unavailable">Recording unavailable</option>
               </select>
             </label>
             <label>
@@ -22414,7 +22384,7 @@ function ReplayView({
                   {item.replay.folderId && replayFolderById.has(item.replay.folderId) ? (
                     <span className="replay-folder-chip"><FolderOpen size={11} /> {replayFolderById.get(item.replay.folderId)?.name}</span>
                   ) : null}
-                  <ReplayHealthBadges replay={item.replay} />
+                  <ReplayHealthBadges replay={item.replay} match={item.match} />
                   <small>{item.chips.join(" | ")}</small>
                 </button>
                 {bulkSelectMode ? (
@@ -22511,7 +22481,9 @@ function GameDetailsDialog({
   const [cloudError, setCloudError] = useState("");
   const [selectedReplayId, setSelectedReplayId] = useState(target.kind === "replay" ? target.id : "");
   const [onlineUrl, setOnlineUrl] = useState("");
-  const [logOpen, setLogOpen] = useState(false);
+  const [logOpen, setLogOpen] = useState<"log" | "breakdown" | false>(target.openAsset === "log" ? "log" : false);
+  const didOpenRequestedAsset = useRef(false);
+  const [breakdownSeek,setBreakdownSeek] = useState<{replayId:string;timeMs:number;token:number} | null>(null);
   const [status, setStatus] = useState("");
   const [uploading, setUploading] = useState(false);
   const [exportStart, setExportStart] = useState<number | null>(null);
@@ -22549,6 +22521,12 @@ function GameDetailsDialog({
   const replayModel = useMemo(() => replayMediaRequested && selectedReplay ? buildAtlasReplay(selectedReplay, segmentMatch) : null, [replayMediaRequested, selectedReplay, segmentMatch]);
   const logSegments = useMemo(() => details.replays.map((replay) => ({ matchId: replay.matchId, replay })), [details.replays]);
   const canReadLog = Boolean(displayMatch && canReadAtlasMatchGameLog(displayMatch, logSegments));
+  useEffect(() => {
+    if (target.openAsset !== "web" || didOpenRequestedAsset.current) return;
+    const [web] = deriveGameReplayAssets({replay:selectedReplay, match:segmentMatch ?? displayMatch, cloudReplay:cloudAsset,
+      gameLogAvailable:canReadLog, accountReady:false, webCaptureEnabled:false, videoRecordingEnabled:false});
+    if (web.action === "watch-web" && web.url) { didOpenRequestedAsset.current = true; setOnlineUrl(web.url); }
+  }, [target.openAsset, selectedReplay, segmentMatch, displayMatch, cloudAsset, canReadLog]);
   const training = details.match ? labTrainingContextFromMatch(details.match, decks) : null;
   const date = displayMatch?.capturedAt || selectedReplay?.capturedAt || selectedCloud?.capturedAt || selectedCloud?.createdAt;
   const subtitle = [displayMatch ? `${displayMatch.myName || "Player"} vs ${displayMatch.opponentName || "Opponent"}` : selectedCloud?.listing ? `${selectedCloud.listing.playerName || "Player"} vs ${selectedCloud.listing.opponentName || "Opponent"}` : "", date && Number.isFinite(Date.parse(date)) ? new Date(date).toLocaleString() : "", displayMatch?.format].filter(Boolean).join(" · ");
@@ -22602,7 +22580,7 @@ function GameDetailsDialog({
   const assets = <GameReplayAssets replay={selectedReplay} match={segmentMatch ?? displayMatch} cloudReplay={cloudAsset}
     accountReady={hasVerifiedRiftLiteAccount(settings)} webCaptureEnabled={settings.rawCapture.enabled} videoRecordingEnabled={settings.replayCaptureEnabled && settings.replayVideoEnabled}
     gameLogAvailable={canReadLog} busy={uploading} onWatchVideo={() => setTab("media")} onWatchWebReplay={setOnlineUrl}
-    onUploadReplay={() => void uploadReplay()} onViewLog={() => setLogOpen(true)} onSetUp={() => navigate("recording-sharing")} onReviewResult={reviewMatch} onOpenDelivery={() => navigate("replays")} />;
+    onUploadReplay={() => void uploadReplay()} onViewLog={() => setLogOpen("log")} onViewBreakdown={() => setLogOpen("breakdown")} onSetUp={() => navigate("recording-sharing")} onReviewResult={reviewMatch} onOpenDelivery={() => navigate("replays")} />;
   const summary = details.unavailableReason ? <div className="game-details-unavailable">{cloudLoading && target.kind === "cloud" ? "Loading your online game…" : details.unavailableReason}</div> : <>
     <div className="game-details-summary-grid">
       <Metric label="Result" value={displayMatch ? `${displayMatch.result}${displayMatch.score ? ` · ${displayMatch.score}` : ""}` : selectedCloud?.listing?.result || "Not saved locally"} />
@@ -22635,7 +22613,7 @@ function GameDetailsDialog({
       media: <>
         {replayModel ? <ReplayDetail key={replayModel.replay.id} embedded model={replayModel} settings={settings} replayFolders={settings.replayFolders ?? []}
           cloudReplay={cloudAsset} onWatchWebReplay={setOnlineUrl} onSetUp={() => navigate("recording-sharing")} onReview={reviewMatch} onOpenDelivery={() => navigate("replays")}
-          focusSeekRequest={!seekConsumed && (target.timeMs !== undefined || target.evidenceId) ? { replayId: replayModel.replay.id, timeMs: target.timeMs, correctionEventId: target.evidenceId, token: 1 } : null} onFocusSeekConsumed={() => setSeekConsumed(true)}
+          focusSeekRequest={breakdownSeek ?? (!seekConsumed && (target.timeMs !== undefined || target.evidenceId) ? { replayId: replayModel.replay.id, timeMs: target.timeMs, correctionEventId: target.evidenceId, token: 1 } : null)} onFocusSeekConsumed={() => {setSeekConsumed(true);setBreakdownSeek(null);}}
           onExport={setExportStart} onExportPresentationMp4={onExportReplayPresentationMp4} onSaveReplay={saveReplay} onSaveReplayMetadata={saveReplayMetadata}
           onRetryReplayLoad={() => void onReplaysChanged().catch(error => setStatus(rendererErrorMessage(error, "Could not reload the recording.")))}
           onDeleteReplay={() => setPendingDelete({ kind: "replay", id: replayModel.replay.id })} />
@@ -22646,7 +22624,12 @@ function GameDetailsDialog({
     }} overlays={<>
       {pendingDelete ? <div className="modal-backdrop" onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); if (!deleting) setPendingDelete(null); } }}><section className="game-details-section" role="alertdialog" aria-modal="true" aria-labelledby="game-delete-title" aria-describedby="game-delete-description"><h3 id="game-delete-title">Delete this {pendingDelete.kind}?</h3><p id="game-delete-description">Remove this {pendingDelete.kind} from your local history? It will be moved to Deleted items.</p><div className="row-actions"><button className="secondary" autoFocus disabled={deleting} onClick={() => setPendingDelete(null)}>Cancel</button><button className="secondary danger" disabled={deleting} onClick={() => void confirmDelete()}>{deleting ? "Deleting…" : "Delete"}</button></div></section></div> : null}
       {onlineUrl ? <ReplayOnlinePlayer key={`${settings.accountUid}:${onlineUrl}`} url={onlineUrl} accountUid={settings.accountUid} onClose={() => setOnlineUrl("")} /> : null}
-      {logOpen && displayMatch ? <AtlasGameLogDialog match={displayMatch} segments={logSegments} onClose={() => setLogOpen(false)} /> : null}
+      {logOpen && displayMatch ? <AtlasGameLogDialog initialView={logOpen} match={displayMatch} segments={logSegments}
+        canSeek={(n,a) => !!atlasBreakdownVideoMoment(displayMatch, logSegments, n, a.at)}
+        onSeek={(n,a) => {
+          const moment = atlasBreakdownVideoMoment(displayMatch, logSegments, n, a.at);
+          if (moment) { setLogOpen(false); setSelectedReplayId(moment.replayId); setBreakdownSeek({...moment,token:Date.now()}); setTab("media"); }
+        }} onClose={() => setLogOpen(false)} /> : null}
       {exportStart !== null && selectedReplay ? <ReplayExportDialog replay={selectedReplay} currentTimeMs={exportStart} onCancel={() => setExportStart(null)} onExportBundle={() => void performExport("bundle")} onExportFlagsText={() => void performExport("flags")} onExportMp4={(options) => void performExport("mp4", options)} mp4ExportActive={mp4ExportActive} /> : null}
     </>} />;
 }
@@ -23355,22 +23338,7 @@ function hasReadyRiftLiteWebReplay(replay: ReplayRecord): boolean {
   );
 }
 
-function replayHealthKind(replay: ReplayRecord): "video" | "frames" | "partial" | "missing" {
-  if (replay.video?.path) {
-    return replay.video.containerFinalized === false ? "partial" : "video";
-  }
-  if (replay.visualFrames?.length) {
-    return "frames";
-  }
-  return "missing";
-}
 
-function replayHealthLabel(kind: ReturnType<typeof replayHealthKind>): string {
-  if (kind === "video") return "Video";
-  if (kind === "frames") return "Frames";
-  if (kind === "partial") return "Partial";
-  return "Missing media";
-}
 
 function replayWebDeliveryBadge(replay: ReplayRecord): { label: string; tone: string } | null {
   const raw = replay.rawCapture;
@@ -23394,15 +23362,16 @@ function replayWebDeliveryBadge(replay: ReplayRecord): { label: string; tone: st
   return raw.localPath ? { label: "Web local", tone: "local" } : null;
 }
 
-function ReplayHealthBadges({ replay }: { replay: ReplayRecord }) {
-  const health = replayHealthKind(replay);
+function ReplayHealthBadges({ replay, match }: { replay: ReplayRecord; match?: MatchDraft }) {
+  const health = replayMediaKind(replay, match);
   const flags = replay.flags?.length ?? 0;
   const audio = replay.voiceNotes?.length ?? 0;
   const drawings = replay.annotations?.length ?? 0;
   const web = replayWebDeliveryBadge(replay);
   return (
     <span className="replay-item-badges">
-      <span data-health={health}>{replayHealthLabel(health)}</span>
+      <span data-health={health}>{replayMediaLabels[health]}</span>
+      {health === "web" && replay.video && <span>Video</span>}
       {web ? <span data-web={web.tone}><Cloud size={11} /> {web.label}</span> : null}
       {flags ? <span><Flag size={11} /> {flags}</span> : null}
       {audio ? <span><Mic size={11} /> {audio}</span> : null}
@@ -23656,7 +23625,7 @@ function ReplayDetail({
   embedded?: boolean;
 }) {
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
-  const [gameLogOpen, setGameLogOpen] = useState(false);
+  const [gameLogOpen, setGameLogOpen] = useState<"log" | "breakdown" | false>(false);
   const [uploadBusy, setUploadBusy] = useState(false);
   const gameMatch = model.match ?? (model.replay.matchSnapshot?.id === model.replay.matchId ? model.replay.matchSnapshot : undefined);
   const gameLogSegments = useMemo(() => [{matchId: model.replay.matchId, replay: model.replay}], [model.replay]);
@@ -24360,9 +24329,14 @@ function ReplayDetail({
         accountReady={hasVerifiedRiftLiteAccount(settings)} webCaptureEnabled={settings.rawCapture.enabled} videoRecordingEnabled={settings.replayCaptureEnabled && settings.replayVideoEnabled}
         gameLogAvailable={Boolean(gameMatch && canReadAtlasMatchGameLog(gameMatch, gameLogSegments))} busy={uploadBusy}
         onWatchVideo={() => document.querySelector(".replay-video-panel")?.scrollIntoView({behavior: "smooth", block: "start"})}
-        onWatchWebReplay={onWatchWebReplay} onUploadReplay={() => void uploadRawCapture()} onViewLog={() => setGameLogOpen(true)} onSetUp={onSetUp} onReviewResult={onReview} onOpenDelivery={onOpenDelivery} />
+        onWatchWebReplay={onWatchWebReplay} onUploadReplay={() => void uploadRawCapture()} onViewLog={() => setGameLogOpen("log")} onViewBreakdown={() => setGameLogOpen("breakdown")} onSetUp={onSetUp} onReviewResult={onReview} onOpenDelivery={onOpenDelivery} />
       {rawCaptureStatus ? <p role="status">{rawCaptureStatus}</p> : null}
-      {gameLogOpen && gameMatch ? <AtlasGameLogDialog match={gameMatch} segments={gameLogSegments} onClose={() => setGameLogOpen(false)} /> : null}
+      {gameLogOpen && gameMatch ? <AtlasGameLogDialog initialView={gameLogOpen} match={gameMatch} segments={gameLogSegments}
+        canSeek={(n,a) => !!atlasBreakdownVideoMoment(gameMatch, gameLogSegments, n, a.at)}
+        onSeek={(n,a) => {
+          const moment = atlasBreakdownVideoMoment(gameMatch, gameLogSegments, n, a.at);
+          if (moment) {setGameLogOpen(false);setVideoSeekMs(moment.timeMs);}
+        }} onClose={() => setGameLogOpen(false)} /> : null}
       {shareDialogOpen ? <ReplayDiscordShareDialog key={`${settings.accountUid}:${model.replay.id}`} replay={model.replay} match={gameMatch} settings={settings} onReviewResult={() => { setShareDialogOpen(false); onReview(); }} onClose={() => setShareDialogOpen(false)} onOpenSetup={onSetUp} onShared={async (updated) => { await onSaveReplay(updated); }} /> : null}
       {model.replay.video ? (
         <ReplayVideoPlayer
@@ -25092,7 +25066,7 @@ function ReplayHealthPanel({
       ? "Web replay is ready; local video or frame capture was unavailable"
       : "No visual replay media attached");
   }
-  if (video && !video.containerFinalized && video.mimeType === "video/mp4") {
+  if (video && !video.containerFinalized && !video.normalizeNativeHigh && video.mimeType === "video/mp4") {
     warnings.push("MP4 may still need repair for external players");
   }
   if (video && (!video.width || !video.height || !video.durationMs)) {
@@ -25113,8 +25087,8 @@ function ReplayHealthPanel({
         <strong>{warnings.length ? "Check" : "Healthy"}</strong>
       </div>
       <div className="replay-health-grid">
-        <StatRow label="Video" value={video ? `${video.width}x${video.height} ${video.fps}fps` : "Off"} />
-        <StatRow label="Container" value={video ? (video.containerFinalized ? "Seekable" : "Needs check") : "No video"} />
+        <StatRow label="Video" value={video?.normalizeNativeHigh ? "Game window · variable frame rate" : video ? `${video.width}x${video.height} ${video.fps}fps` : "Off"} />
+        <StatRow label="Container" value={video?.normalizeNativeHigh ? "Original recording" : video ? (video.containerFinalized ? "Seekable" : "Needs check") : "No video"} />
         <StatRow label="Frames" value={String(screenshots.length)} />
         <StatRow label="Teaching" value={`${teachingCount} item${teachingCount === 1 ? "" : "s"}`} />
         <StatRow label="Layers" value={String(layers.length)} />
@@ -27403,8 +27377,8 @@ function ReplayVideoPlayer({
         onEditFlag={onEditFlag}
       />
       <div className="replay-video-meta">
-        <span>{video.width}x{video.height}</span>
-        <span>{video.fps} fps</span>
+        <span>{video.normalizeNativeHigh ? "Game window" : `${video.width}x${video.height}`}</span>
+        <span>{video.normalizeNativeHigh ? "Variable frame rate" : `${video.fps} fps`}</span>
         <span>{video.actualBitrateKbps ? `${video.actualBitrateKbps} kbps actual` : `${video.bitrateKbps} kbps target`}</span>
         <span>{video.codec || video.mimeType}</span>
         <span>{video.source === "riftreplay" ? "Imported replay video" : video.source.replace(/-/g, " ")}</span>
@@ -28507,7 +28481,7 @@ function SettingsView({
           <div className="settings-card-heading-row">
             <div>
               <h2>Enhanced Insights Beta</h2>
-              <p className="muted">Keep richer local match evidence so Coach can examine scoring routes, rune timing, information, battlefield commitment, combat, and sideboard follow-through.</p>
+              <p className="muted">Capture scoring, rune use, combat and sideboard changes for review. During a game, click Bookmark play to save a moment and add a note if you like.</p>
             </div>
             <span className="enhanced-insights-local-badge"><Shield size={14} /> Local only</span>
           </div>
@@ -31523,12 +31497,16 @@ function newScorepadId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-function scorepadPhoneUrl(deviceId: string, secret: string): string {
-  const params = new URLSearchParams({ device: deviceId, secret });
-  return `https://www.riftlite.com/scorepad#${params.toString()}`;
+function scorepadOrigin() {
+  return window.riftlite?.localScorepadPreview ? "http://127.0.0.1:3198" : "https://www.riftlite.com";
 }
 
-function scorepadInboxEntryToDraft(
+function scorepadPhoneUrl(deviceId: string, secret: string): string {
+  const params = new URLSearchParams({ device: deviceId, secret });
+  return `${scorepadOrigin()}/scorepad#${params.toString()}`;
+}
+
+export function scorepadInboxEntryToDraft(
   entry: { id: string; match: unknown },
   settings: UserSettings,
   decks: SavedDeck[]
@@ -31541,7 +31519,9 @@ function scorepadInboxEntryToDraft(
   const games = rawGames.map((value, index) => readScorepadInboxGame(value, index)).filter((game): game is MatchGame => Boolean(game));
   const safeGames = games.length ? games : [emptyScorepadGame(1)];
   const format = readUnknownString(match.format) === "Bo3" || safeGames.length > 1 ? "Bo3" : "Bo1";
-  const summary = reviewMatchSummary(safeGames, readGameResult(match.result) ?? safeGames[0]?.result ?? "Incomplete");
+  const reportedResult = readGameResult(match.result);
+  const finishedEarly = format === "Bo3" && match.finishedEarly === true && reportedResult && reportedResult !== "Incomplete";
+  const summary = reviewMatchSummary(safeGames, reportedResult ?? safeGames[0]?.result ?? "Incomplete");
   const capturedAt = readUnknownString(match.capturedAt) || new Date().toISOString();
   const myChampion = normalizeLegendName(readUnknownString(match.myChampion));
   const deckName = readUnknownString(match.deckName);
@@ -31559,10 +31539,11 @@ function scorepadInboxEntryToDraft(
     id: `scorepad-phone-${entry.id}`,
     platform: "atlas",
     source: "scorepad",
+    ...(finishedEarly ? {scorepadFinishedEarly:true as const} : {}),
     status: "pending-review",
     capturedAt,
     updatedAt: new Date().toISOString(),
-    result: summary.result,
+    result: finishedEarly ? reportedResult : summary.result,
     format,
     score: summary.score,
     myName: settings.username || readUnknownString(match.myName) || "You",
@@ -31639,7 +31620,8 @@ function matchSourceLabel(match: Pick<MatchDraft, "source" | "platform"> | Analy
 
 function localToAnalytics(match: MatchDraft): AnalyticsMatch {
   const primaryGame = match.games[0];
-  const games = match.games.map((game, index) => ({ ...normalizeReviewGame(game), gameNumber: game.gameNumber || index + 1 }));
+  const normalizeGame = matchSource(match) === "capture" ? normalizeCapturedReviewGame : normalizeReviewGame;
+  const games = match.games.map((game, index) => ({ ...normalizeGame(game), gameNumber: game.gameNumber || index + 1 }));
   return {
     atlasHistory: match.atlasHistory,
     id: match.id,
@@ -32238,7 +32220,7 @@ function legendRows(matches: AnalyticsMatch[]): Array<{ name: string; total: num
   })).sort((a, b) => b.total - a.total);
 }
 
-function normalizeReviewDraft(draft: MatchDraft): MatchDraft {
+export function normalizeReviewDraft(draft: MatchDraft): MatchDraft {
   const workingDraft = sanitizeDraftDeckDefaults(repairDraftForReview(draft));
   const games = ensureReviewGames(workingDraft, workingDraft.format).map((game, index) => normalizeReviewGame({ ...game, gameNumber: index + 1 }));
   const insightContext = games.length === 1
@@ -32313,7 +32295,7 @@ function sanitizeDraftDeckDefaults(draft: MatchDraft): MatchDraft {
 }
 
 function repairDraftForReview(draft: MatchDraft): MatchDraft {
-  if (!draft.games.length) {
+  if (!draft.games.length || matchSource(draft) !== "capture") {
     return draft;
   }
   const syntheticIndexes = new Set<number>();
@@ -32325,10 +32307,10 @@ function repairDraftForReview(draft: MatchDraft): MatchDraft {
   if (!syntheticIndexes.size) {
     return draft;
   }
-  const normalizedGames = draft.games.map((game, index) => normalizeReviewGame({ ...game, gameNumber: index + 1 }));
+  const normalizedGames = draft.games.map((game, index) => normalizeCapturedReviewGame({ ...game, gameNumber: index + 1 }));
   const substantiveGames = normalizedGames.filter((game, index) => !syntheticIndexes.has(index) && reviewGameHasData(game));
   if (!substantiveGames.length) {
-    return draft;
+    return { ...draft, games: normalizedGames };
   }
   const games = substantiveGames.map((game, index) => normalizeReviewGame({ ...game, gameNumber: index + 1 }));
   const summary = reviewMatchSummary(games, draft.result);
@@ -32354,7 +32336,7 @@ function normalizeReviewGame(game: MatchDraft["games"][number]): MatchDraft["gam
     ...game,
     myPoints,
     oppPoints,
-    result: explicitResult === "Draw" && myPoints === 0 && oppPoints === 0 ? inferredResult : explicitResult ?? inferredResult,
+    result: explicitResult ?? inferredResult,
     myBattlefield: readUnknownString(game.myBattlefield),
     oppBattlefield: readUnknownString(game.oppBattlefield),
     myBattlefieldImage: readUnknownString(game.myBattlefieldImage),
@@ -32393,7 +32375,7 @@ function ensureReviewGames(draft: MatchDraft, format: MatchDraft["format"]): Mat
   if (!wantsBo3) {
     return games.slice(0, 1);
   }
-  while (games.length < 2) {
+  while (!draft.scorepadFinishedEarly && games.length < 2) {
     games.push(createReviewGame(draft, games.length + 1));
   }
   return games.slice(0, 3).map((game, index) => ({ ...game, gameNumber: index + 1 }));
@@ -32577,8 +32559,13 @@ function isSyntheticZeroReviewGame(game: MatchGame): boolean {
   return myPoints === 0 && oppPoints === 0 && (result === "Draw" || result === "Incomplete");
 }
 
+function normalizeCapturedReviewGame(game: MatchGame): MatchGame {
+  const normalized = normalizeReviewGame(game);
+  return isSyntheticZeroReviewGame(normalized) ? { ...normalized, result: "Incomplete" } : normalized;
+}
+
 function cleanEvidenceReviewGames(games: MatchGame[]): MatchGame[] {
-  const normalized = games.map(normalizeReviewGame).filter(reviewGameHasData);
+  const normalized = games.map(normalizeCapturedReviewGame).filter(reviewGameHasData);
   if (normalized.some(reviewGameHasNonZeroScore)) {
     return normalized.filter((game) => reviewGameHasNonZeroScore(game) || game.result !== "Incomplete");
   }
@@ -32740,6 +32727,12 @@ function reviewMatchSummary(games: MatchGame[], fallback: MatchDraft["result"]):
   return { result: normalized[0]?.result ?? fallback, score };
 }
 
+export function editedReviewSummary(draft: MatchDraft, games: MatchGame[], format = draft.format) {
+  const summary = reviewMatchSummary(games, draft.result);
+  // On the phone the player can record a concession or timed draw separately from games played.
+  return draft.scorepadFinishedEarly && (format === "Bo3" || games.length > 1) ? { ...summary, result: draft.result } : summary;
+}
+
 function reviewMatchScore(games: MatchGame[]): string {
   const wins = games.filter((game) => game.result === "Win").length;
   const losses = games.filter((game) => game.result === "Loss").length;
@@ -32792,86 +32785,37 @@ function seatRequirementMessage(gameNumbers: number[]): string {
   return `Seat is required for games ${gameNumbers.join(", ")}.`;
 }
 
-type ReviewConfidenceTone = "high" | "medium" | "low" | "neutral";
 
-function reviewCaptureConfidence(draft: MatchDraft, games: MatchGame[], isScorepadDraft: boolean): {
-  tone: ReviewConfidenceTone;
-  label: string;
-  summary: string;
-  items: string[];
-} {
-  if (isScorepadDraft) {
-    return {
-      tone: "neutral",
-      label: "Manual entry",
-      summary: "This match came from Scorepad/manual logging, so RiftLite will trust what you enter here.",
-      items: ["Local-only source", "Public community sync disabled by default"]
-    };
-  }
-  const normalizedGames = games.map(normalizeReviewGame);
-  const issues: string[] = [];
-  if (!draft.opponentName.trim()) {
-    issues.push("Opponent name missing");
-  }
-  if (!draft.myChampion.trim()) {
-    issues.push("Your legend missing");
-  }
-  if (!draft.opponentChampion.trim()) {
-    issues.push("Opponent legend missing");
-  }
-  const missingScores = normalizedGames
-    .filter(reviewGameHasData)
-    .filter((game) => typeof normalizeOptionalScore(game.myPoints) !== "number" || typeof normalizeOptionalScore(game.oppPoints) !== "number")
-    .map((game, index) => game.gameNumber || index + 1);
-  if (missingScores.length) {
-    issues.push(missingScores.length === 1 ? `Game ${missingScores[0]} score needs review` : `Scores need review for games ${missingScores.join(", ")}`);
-  }
-  const missingSeats = missingSeatGameNumbers(normalizedGames);
-  if (missingSeats.length) {
-    issues.push(missingSeats.length === 1 ? `Seat needed for game ${missingSeats[0]}` : `Seat needed for games ${missingSeats.join(", ")}`);
-  }
-  const missingBattlefields = normalizedGames
-    .filter(reviewGameHasData)
-    .filter((game) => !game.myBattlefield || !game.oppBattlefield)
-    .map((game, index) => game.gameNumber || index + 1);
-  if (missingBattlefields.length) {
-    issues.push(missingBattlefields.length === 1 ? `Battlefields need review for game ${missingBattlefields[0]}` : `Battlefields need review for games ${missingBattlefields.join(", ")}`);
-  }
-  if (draft.result === "Incomplete") {
-    issues.push("Result is still incomplete");
-  }
-  if (draft.format === "Bo3") {
-    const wins = normalizedGames.filter((game) => game.result === "Win").length;
-    const losses = normalizedGames.filter((game) => game.result === "Loss").length;
-    const played = normalizedGames.filter(reviewGameHasData).length;
-    if (played > 1 && played < 3 && wins < 2 && losses < 2) {
-      issues.push("BO3 ended before a player reached two game wins");
+
+export function reviewCaptureConfidence(draft: MatchDraft, games: MatchGame[], isScorepadDraft: boolean) {
+  const issues: { label: string; selector: string }[] = [];
+  const evidenceCount = draft.rawEvidence?.length ?? 0;
+  const coverage = isScorepadDraft ? "" : evidenceCount < 10
+    ? "Limited capture detail. Some plays may be missing from the game log."
+    : `${evidenceCount} capture events retained.`;
+  if (isScorepadDraft) return { tone:"neutral", label:"Manual entry", summary:"Check the details you entered on Scorepad.", issues, coverage };
+  if (!draft.opponentName.trim()) issues.push({ label:"Add opponent name", selector:"[data-review-opponent]" });
+  if (!draft.myChampion.trim()) issues.push({ label:"Choose your legend", selector:"[data-review-my-legend]" });
+  if (!draft.opponentChampion.trim()) issues.push({ label:"Choose opponent legend", selector:"[data-review-opp-legend]" });
+  const played = games.map(normalizeReviewGame).filter(reviewGameHasData);
+  for (const game of played) {
+    const n = game.gameNumber;
+    const missingMe = normalizeOptionalScore(game.myPoints) === undefined;
+    if (missingMe || normalizeOptionalScore(game.oppPoints) === undefined) {
+      issues.push({label:`Check Game ${n} score`, selector:`[data-review-score="${n}-${missingMe ? "me" : "opp"}"]`});
     }
+    if (!normalizeWentFirst(game.wentFirst)) issues.push({label:`Choose Game ${n} seat`, selector:`[data-review-seat="${n}"]`});
+    if (!game.myBattlefield || !game.oppBattlefield) issues.push({label:`Choose Game ${n} battlefield`,
+      selector:`[data-review-battlefield="${n}-${game.myBattlefield ? "opp" : "me"}"] input`});
   }
-  if ((draft.rawEvidence?.length ?? 0) < 10) {
-    issues.push("Limited capture evidence retained");
-  }
-  if (!issues.length) {
-    return {
-      tone: "high",
-      label: "High confidence",
-      summary: "Names, score, games, seat, and battlefields look complete.",
-      items: [`${draft.rawEvidence.length} evidence events retained`]
-    };
-  }
-  if (issues.length <= 2) {
-    return {
-      tone: "medium",
-      label: "Needs review",
-      summary: "RiftLite has most of the match, but one or two fields need a human check before syncing.",
-      items: issues.slice(0, 4)
-    };
-  }
+  if (draft.result === "Incomplete") issues.push({label:"Check match result", selector:"[data-review-result]"});
+  if (draft.format === "Bo3" && played.length === 2 && played.filter(game=>game.result==="Win").length < 2 && played.filter(game=>game.result==="Loss").length < 2)
+    issues.push({label:"Check how the series ended", selector:"[data-review-result]"});
   return {
-    tone: "low",
-    label: "Missing details",
-    summary: "Save is still available after required fields are fixed, but this review needs closer attention.",
-    items: issues.slice(0, 5)
+    tone:issues.length > 2 ? "low" : issues.length ? "medium" : "high",
+    label:issues.length ? "Check match details" : "Match details complete",
+    summary:issues.length ? "Choose a field below to check it." : "The names, score, seat and battlefields are filled in.",
+    issues, coverage
   };
 }
 
@@ -32879,6 +32823,7 @@ function reviewBo3Notice(draft: MatchDraft, games: MatchGame[]): string {
   if (draft.format !== "Bo3" && games.length <= 1) {
     return "";
   }
+  if (draft.scorepadFinishedEarly) return "You finished this series early on Scorepad. You can edit the match result separately from the games played.";
   const normalizedGames = games.map(normalizeReviewGame);
   const playedGames = normalizedGames.filter(reviewGameHasData);
   const wins = playedGames.filter((game) => game.result === "Win").length;
@@ -33144,12 +33089,14 @@ function insightDecisionSubjectPrompt(family: InsightDecisionFamily): string | n
   return null;
 }
 
-function MatchReviewModal({ draft, decks, battlefields, previousFlags, enhancedInsightsPostGamePromptEnabled, onReviewLater, onDelete, onConfirm, onChange }: {
+function MatchReviewModal({ draft, decks, battlefields, previousFlags, enhancedInsightsPostGamePromptEnabled, breakdownGameNumber, onViewBreakdown, onReviewLater, onDelete, onConfirm, onChange }: {
   draft: MatchDraft;
   decks: SavedDeck[];
   battlefields: BattlefieldOption[];
   previousFlags: string[];
   enhancedInsightsPostGamePromptEnabled: boolean;
+  breakdownGameNumber?: number;
+  onViewBreakdown?: () => void;
   onReviewLater: (draft: MatchDraft) => Promise<void>;
   onDelete: (draft: MatchDraft) => Promise<void>;
   onConfirm: (draft: MatchDraft) => Promise<void>;
@@ -33406,7 +33353,7 @@ function MatchReviewModal({ draft, decks, battlefields, previousFlags, enhancedI
     if ("wentFirst" in next && normalizeWentFirst(next.wentFirst)) {
       setSeatErrorGames((current) => current.filter((gameNumber) => gameNumber !== gameIndex + 1));
     }
-    const summary = reviewMatchSummary(games, draft.result);
+    const summary = editedReviewSummary(draft, games);
     patch({
       games,
       score: summary.score || draft.score,
@@ -33431,7 +33378,7 @@ function MatchReviewModal({ draft, decks, battlefields, previousFlags, enhancedI
     const games = format === "Bo1"
       ? [normalizeReviewGame(bestReviewGameForBo1(draft))]
       : ensureReviewGames(sourceDraft, format);
-    const summary = reviewMatchSummary(games, draft.result);
+    const summary = editedReviewSummary(draft, games, format);
     const insightContext = format === "Bo1"
       ? clearSingleGameSideboardPlanOutcome(draft.insightContext)
       : draft.insightContext;
@@ -33451,17 +33398,17 @@ function MatchReviewModal({ draft, decks, battlefields, previousFlags, enhancedI
       return;
     }
     const nextGames = [...games, createReviewGame(draft, games.length + 1)];
-    const summary = reviewMatchSummary(nextGames, draft.result);
+    const summary = editedReviewSummary(draft, nextGames, "Bo3");
     patch({ format: "Bo3", games: nextGames, score: summary.score || draft.score, result: summary.result });
   }
 
   function removeLastBo3Game() {
     const games = ensureReviewGames(draft, "Bo3");
-    if (games.length <= 2) {
+    if (games.length <= (draft.scorepadFinishedEarly ? 1 : 2)) {
       return;
     }
     const nextGames = games.slice(0, -1).map((game, index) => ({ ...game, gameNumber: index + 1 }));
-    const summary = reviewMatchSummary(nextGames, draft.result);
+    const summary = editedReviewSummary(draft, nextGames, "Bo3");
     patch({ format: "Bo3", games: nextGames, score: summary.score || draft.score, result: summary.result });
   }
 
@@ -33601,6 +33548,10 @@ function MatchReviewModal({ draft, decks, battlefields, previousFlags, enhancedI
   return (
     <dialog ref={dialogRef} className="modal-backdrop review-shell-dialog" aria-labelledby="match-review-title" onKeyDown={containTab}
       onCancel={event => { event.preventDefault(); if (deleteConfirmationOpen) setDeleteConfirmationOpen(false); else void reviewLater(); }}>
+      <div className="review-capture-layout" data-with-breakdown={onViewBreakdown ? true : undefined}>
+      {onViewBreakdown && <AtlasReviewBreakdownButton myChampion={draft.myChampion} opponentChampion={draft.opponentChampion}
+        gameNumber={isMultiGameReview ? breakdownGameNumber : undefined} disabled={isSaving || isDeleting || isDeferring || deleteConfirmationOpen}
+        onOpen={onViewBreakdown} />}
       <section className="review-modal review-workspace review-modal-modern">
         <header>
           <div>
@@ -33616,11 +33567,12 @@ function MatchReviewModal({ draft, decks, battlefields, previousFlags, enhancedI
             <strong>{confidence.label}</strong>
             <span>{confidence.summary}</span>
           </div>
-          {confidence.items.length ? (
-            <ul>
-              {confidence.items.map((item) => <li key={item}>{item}</li>)}
-            </ul>
-          ) : null}
+          {confidence.issues.length > 0 && <ul>{confidence.issues.map(issue => <li key={issue.label}>
+            <button type="button" className="review-field-link" onClick={() => {
+              const control = dialogRef.current?.querySelector<HTMLElement>(issue.selector);
+              control?.focus(); control?.scrollIntoView({block:"nearest"});
+            }}>{issue.label}</button></li>)}</ul>}
+          {confidence.coverage && <small>{confidence.coverage}</small>}
         </section>
         {saveError ? (
           <div className="review-form-alert" role="alert">
@@ -33661,24 +33613,24 @@ function MatchReviewModal({ draft, decks, battlefields, previousFlags, enhancedI
         ) : null}
         <div className="review-grid">
           <div className="wide review-form-section-heading"><span>01</span><div><h3>Match & players</h3><p>Check the result and captured game details.</p></div></div>
-          <label>Result<select value={draft.result} onChange={(event) => patchMatchResult(event.target.value as MatchDraft["result"])}><option>Win</option><option>Loss</option><option>Draw</option><option>Incomplete</option></select></label>
+          <label>Result<select data-review-result value={draft.result} onChange={(event) => patchMatchResult(event.target.value as MatchDraft["result"])}><option>Win</option><option>Loss</option><option>Draw</option><option>Incomplete</option></select></label>
           <label>Format<select value={draft.format} onChange={(event) => patchFormat(event.target.value as MatchDraft["format"])}><option>Bo1</option><option>Bo3</option><option>Auto</option></select></label>
           {!isMultiGameReview ? <label className={`review-field ${bo1SeatInvalid ? "field-invalid" : ""}`}>Seat<select data-review-seat={1} aria-invalid={bo1SeatInvalid} aria-describedby={bo1SeatInvalid ? "review-seat-error-1" : undefined} value={primaryGame.wentFirst ?? ""} onChange={(event) => patchPrimaryGame({ wentFirst: normalizeWentFirst(event.target.value) })}><option value="">Unknown</option><option value="1st">Went 1st</option><option value="2nd">Went 2nd</option><option value="undecided">Undecided / no seat</option></select>{bo1SeatInvalid ? <small id="review-seat-error-1">Seat is required</small> : null}</label> : null}
-          <label>Opponent<input value={draft.opponentName} onChange={(event) => patch({ opponentName: event.target.value })} /></label>
+          <label>Opponent<input data-review-opponent value={draft.opponentName} onChange={(event) => patch({ opponentName: event.target.value })} /></label>
           {!isMultiGameReview ? <div className="score-input-group wide">
-            <label>My score<input type="number" min="0" step="1" value={scoreValues.me} onChange={(event) => patchScore("me", event.target.value)} /></label>
-            <label>Opponent score<input type="number" min="0" step="1" value={scoreValues.opp} onChange={(event) => patchScore("opp", event.target.value)} /></label>
+            <label>My score<input data-review-score="1-me" type="number" min="0" step="1" value={scoreValues.me} onChange={(event) => patchScore("me", event.target.value)} /></label>
+            <label>Opponent score<input data-review-score="1-opp" type="number" min="0" step="1" value={scoreValues.opp} onChange={(event) => patchScore("opp", event.target.value)} /></label>
           </div> : null}
           {isScorepadDraft ? <>
             <LegendInput label="My legend" value={draft.myChampion} onChange={(value) => patch({ myChampion: value })} placeholder="Search legends" />
             <LegendInput label="Opponent legend" value={draft.opponentChampion} onChange={(value) => patch({ opponentChampion: value })} placeholder="Search legends" />
           </> : <>
-            <label>My legend<input value={draft.myChampion} onChange={(event) => patch({ myChampion: event.target.value })} /></label>
-            <label>Opponent legend<input value={draft.opponentChampion} onChange={(event) => patch({ opponentChampion: event.target.value })} /></label>
+            <label>My legend<input data-review-my-legend value={draft.myChampion} onChange={(event) => patch({ myChampion: event.target.value })} /></label>
+            <label>Opponent legend<input data-review-opp-legend value={draft.opponentChampion} onChange={(event) => patch({ opponentChampion: event.target.value })} /></label>
           </>}
           {!isMultiGameReview ? <>
-            <BattlefieldInput label="My battlefield" value={draft.myBattlefield} options={battlefields} onChange={(value) => patchBattlefield("me", value)} />
-            <BattlefieldInput label="Opponent battlefield" value={draft.opponentBattlefield} options={battlefields} onChange={(value) => patchBattlefield("opp", value)} />
+            <div className="review-battlefield-target" data-review-battlefield="1-me"><BattlefieldInput label="My battlefield" value={draft.myBattlefield} options={battlefields} onChange={(value) => patchBattlefield("me", value)} /></div>
+            <div className="review-battlefield-target" data-review-battlefield="1-opp"><BattlefieldInput label="Opponent battlefield" value={draft.opponentBattlefield} options={battlefields} onChange={(value) => patchBattlefield("opp", value)} /></div>
             <ExtraBattlefieldToggles value={primaryGame.extraBattlefields} onChange={(value) => patchPrimaryGame({ extraBattlefields: value })} />
           </> : null}
           {isMultiGameReview ? (
@@ -33690,7 +33642,7 @@ function MatchReviewModal({ draft, decks, battlefields, previousFlags, enhancedI
                 </div>
                 <div className="review-games-actions">
                   {reviewGames.length < 3 ? <button type="button" className="secondary" onClick={addBo3Game}>Add game</button> : null}
-                  {reviewGames.length > 2 ? <button type="button" className="secondary" onClick={removeLastBo3Game}>Remove game 3</button> : null}
+                  {reviewGames.length > (draft.scorepadFinishedEarly ? 1 : 2) ? <button type="button" className="secondary" onClick={removeLastBo3Game}>Remove game {reviewGames.length}</button> : null}
                 </div>
               </div>
               <div className="review-games-list">
@@ -33704,12 +33656,12 @@ function MatchReviewModal({ draft, decks, battlefields, previousFlags, enhancedI
                       </div>
                       <label>Result<select value={game.result} onChange={(event) => patchGame(index, { result: event.target.value as MatchGame["result"] })}><option>Win</option><option>Loss</option><option>Draw</option><option>Incomplete</option></select></label>
                       <div className="score-input-group">
-                        <label>My score<input type="number" min="0" step="1" value={gameScore.me} onChange={(event) => patchGameScore(index, "me", event.target.value)} /></label>
-                        <label>Opponent score<input type="number" min="0" step="1" value={gameScore.opp} onChange={(event) => patchGameScore(index, "opp", event.target.value)} /></label>
+                        <label>My score<input data-review-score={`${game.gameNumber}-me`} type="number" min="0" step="1" value={gameScore.me} onChange={(event) => patchGameScore(index, "me", event.target.value)} /></label>
+                        <label>Opponent score<input data-review-score={`${game.gameNumber}-opp`} type="number" min="0" step="1" value={gameScore.opp} onChange={(event) => patchGameScore(index, "opp", event.target.value)} /></label>
                       </div>
                       <label className={`review-field ${seatErrorGames.includes(index + 1) ? "field-invalid" : ""}`}>Seat<select data-review-seat={index + 1} aria-invalid={seatErrorGames.includes(index + 1)} aria-describedby={seatErrorGames.includes(index + 1) ? `review-seat-error-${index + 1}` : undefined} value={game.wentFirst ?? ""} onChange={(event) => patchGame(index, { wentFirst: normalizeWentFirst(event.target.value) })}><option value="">Unknown</option><option value="1st">Went 1st</option><option value="2nd">Went 2nd</option><option value="undecided">Undecided / no seat</option></select>{seatErrorGames.includes(index + 1) ? <small id={`review-seat-error-${index + 1}`}>Seat is required</small> : null}</label>
-                      <BattlefieldInput label="My battlefield" value={game.myBattlefield ?? ""} options={battlefields} onChange={(value) => patchGame(index, { myBattlefield: value }, index === 0 ? { myBattlefield: value } : {})} />
-                      <BattlefieldInput label="Opponent battlefield" value={game.oppBattlefield ?? ""} options={battlefields} onChange={(value) => patchGame(index, { oppBattlefield: value }, index === 0 ? { opponentBattlefield: value } : {})} />
+                      <div className="review-battlefield-target" data-review-battlefield={`${game.gameNumber}-me`}><BattlefieldInput label="My battlefield" value={game.myBattlefield ?? ""} options={battlefields} onChange={(value) => patchGame(index, { myBattlefield: value }, index === 0 ? { myBattlefield: value } : {})} /></div>
+                      <div className="review-battlefield-target" data-review-battlefield={`${game.gameNumber}-opp`}><BattlefieldInput label="Opponent battlefield" value={game.oppBattlefield ?? ""} options={battlefields} onChange={(value) => patchGame(index, { oppBattlefield: value }, index === 0 ? { opponentBattlefield: value } : {})} /></div>
                       <ExtraBattlefieldToggles value={game.extraBattlefields} onChange={(value) => patchGame(index, { extraBattlefields: value })} />
                     </div>
                   );
@@ -33768,7 +33720,7 @@ function MatchReviewModal({ draft, decks, battlefields, previousFlags, enhancedI
                   <h3 id="review-enhanced-insights-title">Add the context capture cannot see</h3>
                   <p>{enhancedInsightsPostGamePromptEnabled
                     ? "One quick answer helps Coach separate a deliberate adaptation from a missed line. This stays local."
-                    : "Add detail to the decisions you marked during the game. This stays local."}</p>
+                    : "You can add to the plays you bookmarked during the game. Your notes stay on this device."}</p>
                 </div>
                 <small><Shield size={13} /> Private evidence</small>
               </header>
@@ -33819,13 +33771,13 @@ function MatchReviewModal({ draft, decks, battlefields, previousFlags, enhancedI
               {enhancedInsightDecisions.length ? (
                 <div className="review-insight-markers">
                   <div>
-                    <strong>{enhancedInsightDecisions.length} marked decision{enhancedInsightDecisions.length === 1 ? "" : "s"}</strong>
-                    <span>Optional: label the moment now, or leave it for replay review.</span>
+                    <strong>{enhancedInsightDecisions.length} play bookmark{enhancedInsightDecisions.length === 1 ? "" : "s"}</strong>
+                    <span>You can edit your notes here or when you review the replay.</span>
                   </div>
                   {enhancedInsightDecisions.map((decision, index) => (
                     <article key={decision.id}>
                       <div className="review-insight-marker-heading">
-                        <span><Flag size={14} /> Mark {index + 1}{typeof decision.timeMs === "number" ? ` · ${formatDuration(decision.timeMs)}` : ""}</span>
+                        <span><Flag size={14} /> Bookmark {index + 1}{typeof decision.timeMs === "number" ? ` · ${formatDuration(decision.timeMs)}` : ""}</span>
                         <small>Exact point retained</small>
                       </div>
                       <div className="review-insight-marker-fields">
@@ -33992,6 +33944,7 @@ function MatchReviewModal({ draft, decks, battlefields, previousFlags, enhancedI
           </>}
         </footer>
       </section>
+      </div>
     </dialog>
   );
 }

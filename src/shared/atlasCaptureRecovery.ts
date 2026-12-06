@@ -18,7 +18,11 @@ export function isAtlasConnectionOrLobbyCapture(value: unknown): boolean {
   if (source?.schema !== "riftreplay-raw-capture" || source.version !== 1) return false;
   const capture = record(source.capture);
   const lifecycle = record(capture?.lifecycle);
-  if (!capture || !lifecycle || !Array.isArray(source.messages) || !source.messages.length) return false;
+  return isAtlasConnectionOrLobbySession(lifecycle, source.messages);
+}
+
+export function isAtlasConnectionOrLobbySession(lifecycle: Record<string, unknown> | null, messages: unknown): boolean {
+  if (!lifecycle || !Array.isArray(messages) || !messages.length) return false;
   const lobbyPhase = (phase: unknown) => phase == null || phase === "" || phase === "lobby";
   if (!lobbyPhase(lifecycle.lastPhase)) return false;
   if (Number(lifecycle.lastGameNumber) > 1) return false;
@@ -30,7 +34,7 @@ export function isAtlasConnectionOrLobbyCapture(value: unknown): boolean {
     phases.push(...entry.phases);
   }
   if (phases.some((phase) => !record(phase) || !lobbyPhase(record(phase)?.phase))) return false;
-  return source.messages.every((message) => {
+  return messages.every((message) => {
     const frame = record(message);
     if (typeof frame?.raw !== "string") return false;
     let packet: Record<string, unknown> | null;

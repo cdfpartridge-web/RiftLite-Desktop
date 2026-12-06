@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ATLAS_CONFIRMED_FORMAT_LANDING_GRACE_MS,
   ATLAS_INACTIVE_END_GRACE_MS,
+  atlasBoardLegendFields,
   atlasInactiveEndGraceMs,
   isAtlasActiveRoomBoundary,
   isAtlasGameRouteUrl,
@@ -10,6 +11,27 @@ import {
 } from "../src/shared/atlasCaptureLifecycle";
 
 describe("Atlas capture lifecycle", () => {
+  it("keeps each game's board legends through an empty overlay and a lobby showing the same old card", () => {
+    const blank = { name: "", code: "", image: "" };
+    const lobby = { name: "Jayce", code: "VEN-194S", image: "/cards/VEN-194S.webp" };
+    for (const opponentCode of ["RAD-143", "SFD-195", ""]) {
+      const opponent = opponentCode ? { ...blank, code: opponentCode, image: `/cards/${opponentCode}.webp` } : blank;
+      const active = {
+        ...atlasBoardLegendFields(true, "my", { ...blank, code: "UNL-185" }),
+        ...atlasBoardLegendFields(true, "opponent", opponent)
+      };
+      const inactive = {
+        ...atlasBoardLegendFields(false, "my", lobby),
+        ...atlasBoardLegendFields(false, "opponent", lobby)
+      };
+      expect(inactive).toEqual({});
+      const end = { ...active, ...atlasBoardLegendFields(true, "opponent", blank), ...inactive };
+      expect(end.myChampionCode).toBe("UNL-185");
+      expect(end.opponentChampionCode).toBe(opponentCode || undefined);
+      expect(end.opponentChampionImage).toBe(opponent.image || undefined);
+    }
+  });
+
   it("allows transient Atlas UI navigation to settle before ending a recording", () => {
     expect(ATLAS_INACTIVE_END_GRACE_MS).toBe(30_000);
   });

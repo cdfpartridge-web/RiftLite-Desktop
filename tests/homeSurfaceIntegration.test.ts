@@ -34,9 +34,8 @@ describe("Home launchpad", () => {
     const releaseNotesSource = appSource.slice(releaseNotesStart, releaseNotesEnd);
 
     expect(releaseNotesSource).toContain("version: APP_VERSION_META");
-    expect(releaseNotesSource).toContain("Atlas inside RiftLite");
-    expect(releaseNotesSource).toContain("Showdown");
-    expect(releaseNotesSource).toContain("card clicks");
+    expect(releaseNotesSource).toContain("open Coaches to get in touch");
+    expect(releaseNotesSource).toContain("Piltover Archive");
     expect(releaseNotesSource).not.toContain("Search Rules");
     expect(releaseNotesSource).not.toContain("Deck Insights is now the default Insights view");
   });
@@ -49,7 +48,7 @@ describe("Home launchpad", () => {
     );
     expect(homeSource).toContain("featuredDeckPerformance?.completedMatches");
     expect(artStart).toBeGreaterThan(-1);
-    expect(artSource).toContain("resolveBundledReplayCardImage(card.cardId || \"\") || resolveBundledReplayCardImage(card.imageUrl || \"\")");
+    expect(artSource).toContain("resolveBundledDeckArtwork(card)");
     expect(artSource).toContain("legendImageUrl(legend)");
     expect(artSource).not.toContain("snapshot?.legendEntry?.imageUrl");
   });

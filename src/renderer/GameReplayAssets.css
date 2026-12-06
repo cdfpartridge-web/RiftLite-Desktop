@@ -14,6 +14,7 @@
 .play-capture-status button { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 5px 8px; border: 1px solid #284155; border-radius: 6px; background: #0a1826; color: #b9ccda; font-size: 11px; cursor: pointer; }
 .play-capture-status button[data-recording="true"] { border-color: #366858; color: #91ebc8; }
 .play-capture-status button:focus-visible { outline: 2px solid #8ad9fa; outline-offset: 2px; }
+.play-arm-video { display:inline-flex; align-items:center; gap:4px; color:#f0d292; font-size:11px; line-height:1.25; max-width:16ch; }
 .play-capture-compact { display: none; }
 
 .replay-library-toolbar, .replay-library-message, .replay-library-activity { grid-column: 1 / -1; }

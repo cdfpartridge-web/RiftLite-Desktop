@@ -6589,6 +6589,53 @@ textarea {
 .enhanced-insights-live-marker[data-dragging="true"] { cursor: grabbing; }
 .enhanced-insights-marker-drag-shield { position: absolute; inset: 0; z-index: 12; cursor: grabbing; touch-action: none; }
 
+.live-bookmark-note {
+  position: absolute;
+  z-index: 14;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  max-width: 100%;
+  border: 1px solid rgb(104 224 255 / 55%);
+  border-radius: 8px;
+  background: #0b1b26;
+  box-shadow: 0 3px 12px rgb(0 0 0 / 32%);
+}
+
+.game-frame .live-bookmark-note input {
+  flex: 1;
+  min-width: 0;
+  min-height: 28px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #e4f6fb;
+  font: inherit;
+  font-size: 13px;
+}
+
+.game-frame .live-bookmark-note input::placeholder { color: #a4bac7; }
+.game-frame .live-bookmark-note input:focus { box-shadow: none; }
+.game-frame .live-bookmark-note button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: rgb(104 224 255 / 12%);
+  color: #a9eafb;
+}
+.game-frame .live-bookmark-note button:has(span) { display:inline-flex; gap:3px; align-items:center; width:auto; padding:0 5px; white-space:nowrap; font-size:11px; }
+.game-frame .live-bookmark-note :focus-visible { outline: 1px solid #8deaff; outline-offset: -1px; }
+.review-field-link { padding:2px 0; color:inherit; background:transparent; border:0; text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
+.review-battlefield-target {display:contents}
+
 .enhanced-insights-live-marker:hover,
 .enhanced-insights-live-marker:focus-visible {
   border-color: #8deaff;
@@ -25458,3 +25505,9 @@ button.replay-export-card:hover {
     width: 100%;
   }
 }
+.deck-checklist { margin: 12px 0; border: 1px solid var(--border, #385060); border-radius: 8px; padding: 12px; }
+.deck-checklist summary { cursor: pointer; font-weight: 650; }
+.deck-checklist-rows { display: grid; max-height: min(50vh, 420px); overflow: auto; margin: 10px 0; gap: 8px; }
+.deck-checklist-rows label { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); align-items: center; gap: 6px; }
+.deck-checklist-rows small { display: block; }
+.deck-checklist-rows select { min-width: 0; max-width: 100%; }

@@ -1,4 +1,5 @@
 import { riftboundBasePrintCode, riftboundCardCodeAliases } from "./cardIdentity.js";
+import { standardLegendPrintId } from "./legendImages.js";
 import { parseCommunityDeckSnapshot } from "./communityDecks.js";
 import { buildDeckPerformance, type DeckPerformanceStats, type DeckRecordStats } from "./deckPerformance.js";
 import type { MulliganLabRegistryCard } from "./mulliganLab.js";
@@ -467,16 +468,16 @@ function buildRegistryLookup(cards: Iterable<MulliganLabRegistryCard>): Registry
   const byCode = new Map<string, MulliganLabRegistryCard>();
   const byName = new Map<string, MulliganLabRegistryCard>();
   for (const card of cards) {
-    for (const alias of riftboundCardCodeAliases(card.code)) byCode.set(normalized(alias), card);
-    byCode.set(normalized(riftboundBasePrintCode(card.code)), card);
-    if (!byName.has(normalized(card.name))) byName.set(normalized(card.name), card);
+    byCode.set(card.code.toUpperCase(), card);
+    const key = normalized(card.name);
+    if (!byName.has(key) || (card.type === "Legend" && standardLegendPrintId(card.name) === card.code)) byName.set(key, card);
   }
   return { byCode, byName };
 }
 
 function resolveRegistryCard(entry: DeckEntry, registry: RegistryLookup): MulliganLabRegistryCard | undefined {
-  for (const candidate of [entry.cardId, riftboundBasePrintCode(entry.cardId ?? "")]) {
-    const card = registry.byCode.get(normalized(candidate));
+  for (const candidate of riftboundCardCodeAliases(entry.cardId ?? "")) {
+    const card = registry.byCode.get(candidate);
     if (card) return card;
   }
   return registry.byName.get(normalized(entry.name));

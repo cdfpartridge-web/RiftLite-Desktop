@@ -1,3 +1,6 @@
+import { GameplayMaintenanceDeferredError } from "../src/main/services/gameplayMaintenanceScheduler";
+import { ReplayVideoConversionQueue } from "../src/main/services/replayVideoConversionQueue";
+import { normalizedHighPartial, runRecordingFfmpeg } from "../src/main/services/replayVideoSegmentJoin";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -44,7 +47,7 @@ const names = [
   "screenshotFilename", "replayVideoExtension", "pathExists", "replayLocalFileRoots",
   "replayVideoSeekableMarkerPath", "markReplayVideoSeekable", "replayVideoFfmpegPath", "makeReplayVideoSeekable",
   "replayVideoDecodeProbe", "validateReplayVideoReadable", "actualReplayBitrateKbps", "pathInside", "replayVideoPathAllowed",
-  "startReplayVideoCaptureFile", "appendReplayVideoChunk", "finishReplayVideoCaptureFile", "safeFileComponent",
+  "startReplayVideoCaptureFile", "appendReplayVideoChunk", "finishReplayVideoCaptureFile", "finalizeRecordedReplayVideoFile", "safeFileComponent",
   "probeRecoveredReplayVideo", "importReplayMediaFromPath", "recoverInterruptedReplayVideosOnStartup", "discardReplayVideoAsset"
 ];
 const declarations = source.statements.filter((node): node is ts.FunctionDeclaration =>
@@ -98,7 +101,7 @@ async function harness() {
     app: { isPackaged: false, getPath: (key: string) => key === "userData" ? userData : join(root, key) },
     store: { getSettings: async () => settings, getReplays: async () => savedReplays, getDeletedReplays: async () => [] },
     RIFTLITE_BUILD_IDENTITY: { mediaDirectoryName: "RiftLite Fixture" },
-    replayVideoSessions: sessions, ffmpegStaticPath, execFileAsync,
+    queueNativeHighConversion: vi.fn(), normalizedHighPartial, replayVideoPathsInFinalization: new Set<string>(), replayVideoSessions: sessions, GameplayMaintenanceDeferredError, ffmpegStaticPath, execFileAsync, runRecordingFfmpeg, replayVideoConversions: new ReplayVideoConversionQueue(() => true),
     createStagedReplayVideo, publishStagedReplayVideo, writeReplayVideoRecoverySidecar, clearReplayVideoRecoverySidecar,
     discardPublishedReplayVideoSources, replayVideoDiscardMarkerPath, replayVideoPublicationMarkerPath,
     interruptedReplayVideoCandidates, isReplayMediaFilename, matchingMissingReplayIdForMedia, replayMediaCapturedAt,
@@ -139,6 +142,16 @@ async function appendSample(h: Awaited<ReturnType<typeof harness>>, session: Rep
 }
 
 describe("main recorder local staging integration", () => {
+  it.each(["webm", "mp4"])("publishes the unchanged native High %s before waiting for idle conversion", async extension => {
+    const h = await harness();
+    const session = await h.startReplayVideoCaptureFile(startOptions(extension));
+    await appendSample(h, session, extension);
+    const finish = finishOptions(session, extension);
+    const result = await h.finishReplayVideoCaptureFile(session.id, { ...finish, normalizeNativeHigh: true });
+    expect(result).toMatchObject({ width: finish.width, height: finish.height, normalizeNativeHigh: true, containerFinalized: false });
+    expect(await fs.readFile(result.path)).toEqual(samples.get(extension));
+  });
+
   it.each(["webm", "mp4"])("keeps live %s chunks local and publishes a fully decodable asset", async (extension) => {
     const h = await harness();
     const session = await h.startReplayVideoCaptureFile(startOptions(extension));

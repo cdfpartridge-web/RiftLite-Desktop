@@ -26,7 +26,6 @@ describe("post-match lab training bridge", () => {
     expect(helperSource).toContain('LAB_TRAINING_HANDOFF_VERSION = 1');
     expect(helperSource).toContain("LAB_TRAINING_HANDOFF_MAX_AGE_MS");
     expect(helperSource).toContain("another lab cannot steal it");
-    expect(helperSource).toContain("durable key first, then exact URL");
     expect(helperSource).not.toContain("answers");
     expect(helperSource).not.toContain("sessions");
     expect(matchesSource).toContain('source: "match-detail"');

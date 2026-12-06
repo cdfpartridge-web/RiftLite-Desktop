@@ -1,0 +1,6 @@
+.nph-course-tools { padding: 12px 16px; margin: 12px 0; color: var(--nph-text, #e7f1f5); background: var(--nph-panel,#162633); border: 1px solid #385261; border-radius: 8px; }
+.nph-course-tools summary { cursor: pointer; font-weight: 650; }
+.nph-course-tools p { margin: 10px 0; }
+.nph-course-tools label { display: grid; gap: 4px; margin: 10px 0; font-size: .9em; }
+.nph-course-tools textarea { width: 100%; max-width: 65ch; box-sizing: border-box; padding: 8px; font: inherit; color: inherit; background: #0d1c27; border: 1px solid #66818c; border-radius: 4px; }
+.nph-course-tools .nph-report-actions { display: flex; flex-wrap: wrap; gap: 8px; }

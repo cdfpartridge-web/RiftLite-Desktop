@@ -40,7 +40,10 @@ describe("Web Replay desktop centre", () => {
       'window.riftlite.removeWebReplayUploadFromQueue(item.captureSessionId)',
       'window.riftlite.stopWebReplayDiscordRetries(item.captureSessionId)',
       'webReplayQueueItemCanBeKeptLocalOnly(item)',
-      'webReplayReadyWarningDismissalKey(item)',
+      'webReplayCanClearActivity(item)',
+      'stopWebReplayDeliveries(',
+      'onClick={() => void stopAllDeliveries()}',
+      'onClick={() => clearCompletedActivity(clearableWarnings)}',
     ]) expect(recovery.includes(required), required).toBe(true);
   });
 

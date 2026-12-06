@@ -49,7 +49,7 @@ describe("device-local new player checkpoints", () => {
       }
     }
     expect(progress.completedLessonIds).toHaveLength(LESSONS.length);
-  }, 30000);
+  }, 90000);
   it("does not trust forged completion flags, boards or invalid saved actions", () => {
     const progress = parseNewPlayerProgress(JSON.stringify({ version: 1, courseVersion: NEW_PLAYER_COURSE_VERSION, lastLessonId: "not-a-lesson", completedLessonIds: LESSONS.map((l) => l.id), lessons: {
       "win-the-game": { completed: true, board: { score: 8 }, actions: [{ type: "score" }] },

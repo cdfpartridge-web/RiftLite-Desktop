@@ -15,7 +15,20 @@ export interface AtlasAuthoritativeMatchScore {
   opp: string;
 }
 
-export interface AtlasAuthoritativeMatchState {
+export interface AtlasAuthoritativeGameResult {
+  roomCode: string;
+  gameNumber: number;
+  result: "win" | "loss";
+  myPoints?: number;
+  opponentPoints?: number;
+}
+
+interface AtlasSeriesEvidence {
+  seriesId?: string;
+  completedGames?: AtlasAuthoritativeGameResult[];
+}
+
+export interface AtlasAuthoritativeMatchState extends AtlasSeriesEvidence {
   gameHistoryStartedAt?: number;
   gameNumber?: number;
   frameType: AtlasAuthoritativeMatchFrameType;
@@ -29,7 +42,7 @@ export interface AtlasAuthoritativeMatchState {
   score: AtlasAuthoritativeMatchScore;
 }
 
-export interface AtlasAuthoritativeMatchPatch {
+export interface AtlasAuthoritativeMatchPatch extends AtlasSeriesEvidence {
   gameHistoryStartedAt?: number;
   gameNumber?: number;
   frameType: AtlasAuthoritativeMatchFrameType;
@@ -43,7 +56,7 @@ export interface AtlasAuthoritativeMatchPatch {
   score?: Partial<AtlasAuthoritativeMatchScore>;
 }
 
-export interface AtlasAuthoritativeMatchSignal {
+export interface AtlasAuthoritativeMatchSignal extends AtlasSeriesEvidence {
   gameHistoryStartedAt?: number;
   gameNumber?: number;
   frameType: AtlasAuthoritativeMatchFrameType;
@@ -76,7 +89,7 @@ export class AtlasAuthoritativeMatchTracker {
 
   getState(): AtlasAuthoritativeMatchState | null {
     return this.state
-      ? { ...this.state, score: { ...this.state.score } }
+      ? { ...this.state, ...seriesEvidence(this.state), score: { ...this.state.score } }
       : null;
   }
 
@@ -151,17 +164,35 @@ export function parseAtlasAuthoritativeMatchFrame(
   const format = normalizeAtlasMatchFormat(
     readString(sessionDoc?.matchFormat) || readString(snapshot?.matchFormat) || readString(packet.matchFormat)
   );
+  const gameInstanceId = readString(packet.gameInstanceId) || readString(sessionDoc?.gameInstanceId) ||
+    readString(snapshot?.gameInstanceId) || roomCode;
+  const history = { ...historyFields(snapshot), ...historyFields(sessionDoc) };
+  const seriesId = boundedId(sessionDoc?.seriesId ?? snapshot?.seriesId);
+  const sameRoom = current?.roomCode === roomCode && current.gameInstanceId === gameInstanceId &&
+    current.localPlayerId === localPlayerId && current.opponentPlayerId === opponentPlayerId &&
+    !(current.seriesId && seriesId && current.seriesId !== seriesId) &&
+    !(current.gameNumber && history.gameNumber && current.gameNumber !== history.gameNumber);
+  const effectiveFormat = format || (sameRoom ? current.format : "");
+  const gameNumber = history.gameNumber ?? (sameRoom ? current.gameNumber : undefined) ?? (effectiveFormat === "Bo1" ? 1 : undefined);
+  let completedGames: AtlasAuthoritativeGameResult[] = [];
+  if (gameNumber && (effectiveFormat === "Bo1" || (effectiveFormat === "Bo3" && (seriesId || (sameRoom && current.seriesId))))) {
+    if (frameType === "room_shell_sync" && effectiveFormat === "Bo3" && sessionDoc) {
+      const reported = reportedGame(sessionDoc, roomCode, gameNumber, localPlayerId, opponentPlayerId);
+      if (reported) completedGames = [reported];
+    } else if (frameType === "authoritative_snapshot" && snapshot) {
+      const ended = endedSnapshotGame(snapshot, roomCode, gameNumber, local, opponent);
+      if (ended) completedGames = [ended];
+    }
+  }
   return {
     frameType,
     roomCode,
-    gameInstanceId: readString(packet.gameInstanceId) ||
-      readString(sessionDoc?.gameInstanceId) ||
-      readString(snapshot?.gameInstanceId) ||
-      roomCode,
+    gameInstanceId,
     localPlayerId,
     opponentPlayerId,
-    ...historyFields(snapshot),
-    ...historyFields(sessionDoc),
+    ...history,
+    ...(seriesId ? { seriesId } : {}),
+    ...(completedGames.length ? { completedGames } : {}),
     ...(local.name ? { myName: local.name } : {}),
     ...(opponent.name ? { opponentName: opponent.name } : {}),
     ...(format ? { format } : {}),
@@ -175,14 +206,22 @@ export function mergeAtlasAuthoritativeMatchState(
 ): AtlasAuthoritativeMatchState {
   const shouldReplace = Boolean(current && (
     (patch.roomCode && patch.roomCode !== current.roomCode) ||
+    (patch.gameInstanceId && current.gameInstanceId && patch.gameInstanceId !== current.gameInstanceId) ||
+    (patch.seriesId && current.seriesId && patch.seriesId !== current.seriesId) ||
+    (patch.gameNumber && current.gameNumber && patch.gameNumber !== current.gameNumber) ||
     (patch.localPlayerId && patch.localPlayerId !== current.localPlayerId) ||
     (patch.opponentPlayerId && patch.opponentPlayerId !== current.opponentPlayerId)
   ));
   const base = shouldReplace || !current
     ? emptyAtlasAuthoritativeMatchState()
     : current;
+  // A new room can independently prove the preceding game. Keep that evidence
+  // alongside this room's own result, including while ordinary score frames arrive.
+  const games = new Map((base.completedGames ?? []).map(game => [game.gameNumber, game]));
+  for (const game of patch.completedGames ?? []) games.set(game.gameNumber, game);
   return {
     frameType: patch.frameType,
+    ...seriesEvidence({ seriesId: patch.seriesId || base.seriesId, completedGames: [...games.values()] }),
     ...historyFields(base as unknown as Record<string, unknown>),
     ...historyFields(patch as unknown as Record<string, unknown>),
     roomCode: patch.roomCode || base.roomCode,
@@ -204,6 +243,7 @@ export function atlasAuthoritativeMatchSignalFromState(
 ): AtlasAuthoritativeMatchSignal {
   return {
     frameType: state.frameType,
+    ...seriesEvidence(state),
     ...historyFields(state as unknown as Record<string, unknown>),
     roomCode: state.roomCode,
     gameInstanceId: state.gameInstanceId,
@@ -225,6 +265,8 @@ export function validatedAtlasAuthoritativeMatchSignal(value: unknown): AtlasAut
   const format = readString(record?.format);
   const me = validatedScoreString(score?.me);
   const opp = validatedScoreString(score?.opp);
+  const completedGames = readAtlasCompletedGames(record?.completedGames);
+  const seriesId = boundedId(record?.seriesId);
   if (
     !record ||
     (!FULL_STATE_FRAME_TYPES.has(frameType) && frameType !== "authoritative_patch_commit") ||
@@ -233,6 +275,8 @@ export function validatedAtlasAuthoritativeMatchSignal(value: unknown): AtlasAut
     gameInstanceId.length > 160 ||
     myName === null ||
     opponentName === null ||
+    (record.seriesId !== undefined && !seriesId) ||
+    (record.completedGames !== undefined && !completedGames) ||
     (format !== "" && format !== "Bo1" && format !== "Bo3") ||
     me === null ||
     opp === null
@@ -245,6 +289,7 @@ export function validatedAtlasAuthoritativeMatchSignal(value: unknown): AtlasAut
     gameInstanceId,
     myName,
     opponentName,
+    ...seriesEvidence({ seriesId, completedGames: completedGames ?? undefined }),
     ...historyFields(record),
     format: format as AtlasAuthoritativeMatchState["format"],
     score: { me, opp }
@@ -415,6 +460,100 @@ function validatedScoreString(value: unknown): string | null {
   if (typeof value !== "string" || !/^\d{1,2}$/.test(value)) return null;
   const score = Number.parseInt(value, 10);
   return score <= 99 ? String(score) : null;
+}
+
+function boundedId(value: unknown): string | undefined {
+  return typeof value === "string" && /^[A-Za-z0-9_-]{1,160}$/.test(value) ? value : undefined;
+}
+
+function seriesEvidence({ seriesId, completedGames }: AtlasSeriesEvidence): AtlasSeriesEvidence {
+  return {
+    ...(seriesId ? { seriesId } : {}),
+    ...(completedGames?.length ? { completedGames: completedGames.map(game => ({ ...game })) } : {})
+  };
+}
+
+export function readAtlasCompletedGames(value: unknown): AtlasAuthoritativeGameResult[] | null {
+  if (!Array.isArray(value) || value.length > 3) return null;
+  const games: AtlasAuthoritativeGameResult[] = [];
+  for (const item of value) {
+    const game = readRecord(item);
+    if (!game || typeof game.gameNumber !== "number" || ![1, 2, 3].includes(game.gameNumber) ||
+        typeof game.roomCode !== "string" || !/^[A-Z0-9_-]{1,80}$/.test(game.roomCode) ||
+        (game.result !== "win" && game.result !== "loss") ||
+        games.some(other => other.gameNumber === game.gameNumber || other.roomCode === game.roomCode)) return null;
+    const myPoints = validatedScoreNumber(game.myPoints);
+    const opponentPoints = validatedScoreNumber(game.opponentPoints);
+    if ((game.myPoints !== undefined && myPoints === undefined) ||
+        (game.opponentPoints !== undefined && opponentPoints === undefined)) return null;
+    games.push({
+      roomCode: game.roomCode, gameNumber: game.gameNumber, result: game.result,
+      ...(myPoints !== undefined ? { myPoints } : {}),
+      ...(opponentPoints !== undefined ? { opponentPoints } : {})
+    });
+  }
+  return games;
+}
+
+function reportedGame(
+  shell: Record<string, unknown>, roomCode: string, gameNumber: number, me: string, opponent: string
+): AtlasAuthoritativeGameResult | null {
+  const history = shell.bo3CompletedGames;
+  if (!Array.isArray(history) || history.length > 3 || !history.length ||
+      !history.every((row, index) => readRecord(row)?.gameNumber === index + 1)) return null;
+  const last = history.length;
+  // On reconnect, the second room identifies its first game's room and winner
+  // unambiguously. A third room with a 1–1 tally cannot tell us who won which.
+  const previousRoom = readString(shell.previousRoomCode).toUpperCase();
+  const previousFirst = gameNumber === 2 && last === 1 && previousRoom !== roomCode && /^[A-Z0-9_-]{1,80}$/.test(previousRoom);
+  if (last !== gameNumber && !previousFirst) return null;
+  const wins = readRecord(shell.winsByPlayerId);
+  if (!wins || Object.keys(wins).length !== 2) return null;
+  const myWins = validatedScoreNumber(wins[me]);
+  const opponentWins = validatedScoreNumber(wins[opponent]);
+  if (myWins === undefined || opponentWins === undefined || myWins > 2 || opponentWins > 2 ||
+      myWins + opponentWins !== last) return null;
+
+  // The last game of a sweep or a three-game series belongs to the player
+  // with two wins. At 1–1 only a mutually confirmed report identifies Game 2.
+  const tallyWinner = last === 2 && myWins === opponentWins ? undefined : (myWins > opponentWins ? me : opponent);
+  const reports = previousFirst ? undefined : readRecord(readRecord(shell.pendingGameResult)?.winnerByReporterPlayerId);
+  let winner = tallyWinner;
+  if (reports && Object.keys(reports).length) {
+    const agreed = reports[me];
+    if (Object.keys(reports).length !== 2 || (agreed !== me && agreed !== opponent) ||
+        agreed !== reports[opponent] || (tallyWinner && tallyWinner !== agreed)) return null;
+    winner = agreed;
+  }
+  if (!winner) return null;
+  const points = readRecord(readRecord(history[last - 1])?.scoresByPlayerId);
+  const myPoints = validatedScoreNumber(points?.[me]);
+  const opponentPoints = validatedScoreNumber(points?.[opponent]);
+  return {
+    roomCode: previousFirst ? previousRoom : roomCode, gameNumber: last, result: winner === me ? "win" : "loss",
+    ...(myPoints !== undefined ? { myPoints } : {}),
+    ...(opponentPoints !== undefined ? { opponentPoints } : {})
+  };
+}
+
+function endedSnapshotGame(
+  snapshot: Record<string, unknown>, roomCode: string, gameNumber: number, me: AuthoritativePlayer, opponent: AuthoritativePlayer
+): AtlasAuthoritativeGameResult | null {
+  const outcome = readRecord(snapshot.gameOutcome);
+  const winners = outcome?.winnerPlayerIds;
+  const startedAt = atlasHistoryTimestamp(snapshot.gameHistoryStartedAt);
+  const endedAt = atlasHistoryTimestamp(snapshot.gameHistoryEndedAt);
+  if (!startedAt || endedAt < startedAt || !Array.isArray(winners) || winners.length !== 1 ||
+      (winners[0] !== me.id && winners[0] !== opponent.id)) return null;
+  // A score-based decision can still be rewound at the table. Accept it on
+  // confirmed departure or from the series history. A concession ends play.
+  const departed = Array.isArray(snapshot.players) && snapshot.players.some(player => atlasHistoryTimestamp(readRecord(player)?.leftAt));
+  if (outcome?.reason !== "concession" && !(outcome?.reason === "score" && departed)) return null;
+  return {
+    roomCode, gameNumber, result: winners[0] === me.id ? "win" : "loss",
+    ...(me.score !== undefined ? { myPoints: me.score } : {}),
+    ...(opponent.score !== undefined ? { opponentPoints: opponent.score } : {})
+  };
 }
 
 function boundedName(value: unknown): string | null {

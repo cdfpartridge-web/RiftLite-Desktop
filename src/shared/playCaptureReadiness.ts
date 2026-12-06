@@ -32,6 +32,7 @@ export const replayUploadDescription: Record<InteractiveReplayPreference, string
 
 export interface PlayCaptureReadinessInput {
   interactiveReplay: InteractiveReplayPreference;
+  platform?: GamePlatform;
   webCapturing: boolean;
   videoEnabled: boolean;
   videoArmed: boolean;
@@ -62,7 +63,7 @@ export function playCaptureReadiness(input: PlayCaptureReadinessInput): PlayCapt
     },
     {
       kind: "video", label: "Video", recording: input.videoRecording,
-      status: input.videoRecording ? "Recording" : !input.videoEnabled ? "Off" : input.videoArmed ? "Ready" : "Waiting for game",
+      status: input.videoRecording ? "Recording" : !input.videoEnabled ? "Off" : input.videoArmed ? "Ready" : `Click inside ${input.platform === "atlas" ? "Atlas" : input.platform === "tcga" ? "TCGA" : "the game"} to prepare video`,
       detail: input.videoRecording ? "Game video is being recorded on this computer." : !input.videoEnabled ? "Local video recording is off." : input.videoArmed ? "The video source is ready. Recording starts when a match begins." : "Video is enabled. Click inside the game before starting a match to prepare capture."
     },
     {

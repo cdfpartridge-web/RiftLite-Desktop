@@ -38,6 +38,7 @@
 .atlas-game-log-divider { padding: 10px 15px; color: #8ee4d2; background: #193630; border-bottom: 1px solid #2b5147; text-transform: uppercase; letter-spacing: .09em; font-size: 10px; font-weight: 700; }
 .atlas-game-log-pages { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: #96abc2; font-size: 12px; flex-shrink: 0; }
 .atlas-game-log-empty { padding: 28px 24px; margin: 0; color: #a7bad0; line-height: 1.7; }
+.atlas-review-preview { color: #99d9ce; }
 @media (max-width: 600px) {
   .atlas-game-log-dialog { width: calc(100vw - 20px); max-height: calc(100dvh - 20px); }
   .atlas-game-log-heading { padding: 16px; gap: 10px; }
