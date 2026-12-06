@@ -1,3 +1,5 @@
+**Published 6 December 2026.** RiftLite v0.9.94 is available for Windows x64, Mac Apple Silicon and Mac Intel. Open a saved Atlas match to review individual games, compare opening hands and save a decision for practice. [Download RiftLite](https://www.riftlite.com/download) · [Player release notes](./release-notes-v0.9.94.md) · [Release verification](./RELEASE-v0.9.94-2026-12-06.md).
+
 **Published v0.9.93, 23 November 2026.** Atlas card selection and busy Showdowns run more smoothly in the Windows and Mac desktop apps. The packaged Windows build retained match history, replays and recording preferences from v0.9.92. [Download RiftLite](https://www.riftlite.com/download) · [Release and verification](./RELEASE-v0.9.93-2026-11-23.md)
 
 **Published v0.9.92, 22 November 2026.** Learn Riftbound’s revised Basics, guided lessons, keyword practice, quiz feedback and deck guides are live on the website and in the Windows, Apple Silicon and Intel apps. You can carry on from a saved v0.9.90 lesson. [Learn Riftbound](https://www.riftlite.com/learn-riftbound) · [Download RiftLite](https://www.riftlite.com/download) · [Release and verification](./RELEASE-v0.9.92-2026-11-22.md)
