@@ -1,3 +1,5 @@
+**Published 23 December 2026.** RiftLite v0.9.95 is available for Windows x64, Mac Apple Silicon and Mac Intel. Atlas no longer reopens the previous match review when you start another game. Leaving during setup also skips the empty 0–0 review. [Download RiftLite](https://www.riftlite.com/download) · [Player release notes](./release-notes-v0.9.95.md) · [Release verification](./RELEASE-v0.9.95-2026-12-23.md).
+
 **Published 6 December 2026.** RiftLite v0.9.94 is available for Windows x64, Mac Apple Silicon and Mac Intel. Open a saved Atlas match to review individual games, compare opening hands and save a decision for practice. [Download RiftLite](https://www.riftlite.com/download) · [Player release notes](./release-notes-v0.9.94.md) · [Release verification](./RELEASE-v0.9.94-2026-12-06.md).
 
 **Published v0.9.93, 23 November 2026.** Atlas card selection and busy Showdowns run more smoothly in the Windows and Mac desktop apps. The packaged Windows build retained match history, replays and recording preferences from v0.9.92. [Download RiftLite](https://www.riftlite.com/download) · [Release and verification](./RELEASE-v0.9.93-2026-11-23.md)
