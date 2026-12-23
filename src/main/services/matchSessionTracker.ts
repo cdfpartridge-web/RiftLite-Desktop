@@ -236,6 +236,21 @@ export class MatchSessionTracker {
     return total >= 6 && !resultFromText(readString(session.sticky.endText));
   }
 
+  /** Atlas resolves both legends before play, even when the room is then cancelled. */
+  isUnplayedAtlasSetup(): boolean {
+    const session = this.sessions.get("atlas");
+    if (!session || session.atlasHeldResult || session.completedGames.length || session.atlasReportedGames.size ||
+        session.currentGame.gameNumber !== 1 || sessionHasMeaningfulGameplay(session)) return false;
+    const game = session.currentGame;
+    if (game.myPoints !== 0 || game.oppPoints !== 0 || game.wentFirst === "1st" || game.wentFirst === "2nd" ||
+        game.myBattlefield || game.opponentBattlefield || game.myBattlefieldCode || game.opponentBattlefieldCode ||
+        game.myBattlefieldImage || game.opponentBattlefieldImage) return false;
+    return !session.evidence.some(({ payload }) =>
+      hasNonZeroScore(readScore(payload)) || readString(payload.atlasResultKind) || readString(payload.endText) ||
+      Number(payload.atlasHistoryGameNumber) > 1 || Number(payload.atlasBo3GameNumber) > 1 ||
+      isAtlasSideboardingPayload(payload));
+  }
+
   shouldFinalizeBeforeNewSession(event: CaptureEvent): boolean {
     if (event.kind === "capture-ready" || event.kind === "debug") return false;
     const session = this.sessions.get(event.platform);

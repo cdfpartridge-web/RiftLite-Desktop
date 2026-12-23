@@ -281,7 +281,21 @@ describe("CaptureCoordinator", () => {
         expect(notices()).toHaveLength(0);
       } else {
         expect(notices()).toHaveLength(1);
+        // A single Atlas snapshot supplies both the deciding receipt and firstPlayerId.
+        // The seat signal arrives after the receipt has already closed the series.
+        await coordinator.handleEvent(event("match-update", {
+          active: true, reason: "atlas-websocket-seat", roomCode, atlasGameInstanceId: roomCode, wentFirst: seats[i]
+        }, time(5), "atlas"));
         await coordinator.handleEvent(atlasMatchComplete({ ...board, score }, time(7)));
+        await coordinator.handleEvent(event("match-snapshot", {
+          ...board, active: false, score, atlasCompletedGames: [...received], reason: "interaction-settled"
+        }, time(10), "atlas", "https://play.riftatlas.com/"));
+        expect(coordinator.hasActiveCaptureSession("atlas")).toBe(false);
+        await coordinator.handleEvent(event("match-start", {
+          active: true, format: "Bo3", atlasSeriesId: "fresh-series", roomCode: "NEXT",
+          myName: "BMU", opponentName: "Next opponent", score: { me: "0", opp: "0" }
+        }, time(3600), "atlas"));
+        expect(coordinator.hasActiveCaptureSession("atlas")).toBe(true);
       }
     }
     expect(saved).toHaveLength(1);
@@ -290,6 +304,73 @@ describe("CaptureCoordinator", () => {
     expect(saved[0].games.map(game => [game.gameNumber, game.result, game.myPoints, game.oppPoints, game.myBattlefield, game.wentFirst])).toEqual(
       winners.map((winner, i) => [i + 1, winner === "win" ? "Win" : "Loss", ...scores[i], battlefields[i], seats[i]])
     );
+    await coordinator.waitForAllReplayFinalizations();
+  });
+
+  it("does not create a review for an Atlas room closed before play at 0-0", async () => {
+    const { coordinator, saved, sent } = coordinatorHarness();
+    const board = {
+      active: true, format: "Bo3", atlasSeriesId: "cancelled", roomCode: "EMPTY", atlasHistoryGameNumber: 1,
+      myName: "BMU", opponentName: "Waiting rival", myChampionCode: "UNL-199", opponentChampionCode: "RAD-151",
+      score: { me: "0", opp: "0", source: "atlas-authoritative-packet" }
+    };
+    const lobby = { ...board, active: false, rows: [{ text: "No messages yet." }] };
+    const root = "https://play.riftatlas.com/";
+    await coordinator.handleEvent(event("match-start", board, "2026-12-23T15:05:57.900Z", "atlas"));
+    await coordinator.handleEvent(event("match-end", { ...lobby, reason: "inactive-debounce" }, "2026-12-23T15:06:01.748Z", "atlas", root));
+    await coordinator.handleEvent(event("match-snapshot", lobby, "2026-12-23T15:06:16.072Z", "atlas", root));
+    expect(saved).toHaveLength(0);
+    expect(sent.filter(item => item.channel === "match:draft")).toHaveLength(0);
+    expect(sent.filter(item => item.channel === "capture:event").map(item => item.payload as CaptureEvent)
+      .filter(item => item.kind === "match-end").map(item => item.payload)).toEqual([expect.objectContaining({
+        reason: "atlas-setup-cancelled", enhancedInsightsSessionStartedAt: "2026-12-23T15:05:57.900Z"
+      })]);
+    expect(coordinator.hasActiveCaptureSession("atlas")).toBe(false);
+    expect(coordinator.getHealth().state).toBe("watching");
+    await coordinator.handleEvent(event("match-start", {
+      ...board, atlasSeriesId: "fresh", roomCode: "FRESH", opponentName: "New rival"
+    }, "2026-12-23T15:06:35.699Z", "atlas"));
+    expect(coordinator.hasActiveCaptureSession("atlas")).toBe(true);
+    expect(saved).toHaveLength(0);
+  });
+
+  it.each(["1st", "2nd"])("ignores a late seat and records a same-room rematch going %s", async (wentFirst) => {
+    const { coordinator, saved } = coordinatorHarness();
+    const board = { active: true, format: "Bo1", roomCode: "SAME", atlasGameInstanceId: "SAME",
+      myName: "BMU", opponentName: "Rival", myChampion: "LeBlanc", opponentChampion: "Jayce" };
+    const time = (seconds: number) => new Date(Date.UTC(2026, 11, 23, 11, 0, seconds)).toISOString();
+    const start = (seconds: number) => event("match-start", { ...board, score: { me: "0", opp: "0" } }, time(seconds), "atlas");
+    const finish = (seconds: number) => atlasMatchComplete({ ...board, score: { me: "8", opp: "3" } }, time(seconds));
+    const seat = (seconds: number, order: string) => ({
+      ...event("match-update", {
+        active: true, roomCode: "SAME", atlasGameInstanceId: "SAME", reason: "atlas-websocket-seat", wentFirst: order
+      }, time(seconds), "atlas"),
+      id: `atlas-seat:SAME:${order}`
+    });
+    await coordinator.handleEvent(start(0));
+    await coordinator.handleEvent(finish(90));
+    await coordinator.handleEvent(seat(91, "1st"));
+    expect(coordinator.hasActiveCaptureSession("atlas")).toBe(false);
+    await coordinator.handleEvent(start(100));
+    await coordinator.handleEvent(seat(101, wentFirst));
+    await coordinator.handleEvent(finish(200));
+    expect(saved).toHaveLength(2);
+    expect(saved.find(match => match.capturedAt === time(100))?.games[0].wentFirst).toBe(wentFirst);
+    await coordinator.waitForAllReplayFinalizations();
+  });
+
+  it("retains real play at 0-0 even when Atlas clears the activity log on exit", async () => {
+    const { coordinator, saved } = coordinatorHarness();
+    const board = { active: true, format: "Bo1", roomCode: "ZERO", score: { me: "0", opp: "0" },
+      myName: "BMU", opponentName: "Rival", myChampion: "LeBlanc", opponentChampion: "Jayce" };
+    await coordinator.handleEvent(event("match-start", board, "2026-12-23T15:00:00Z", "atlas"));
+    await coordinator.handleEvent(event("match-snapshot", {
+      ...board, rows: [{ text: "Played Watchful Sentry from hand to base." }]
+    }, "2026-12-23T15:00:45Z", "atlas"));
+    await coordinator.handleEvent(event("match-end", {
+      ...board, active: false, reason: "inactive-debounce", rows: [{ text: "No messages yet." }]
+    }, "2026-12-23T15:00:47Z", "atlas", "https://play.riftatlas.com/"));
+    expect(saved).toHaveLength(1);
     await coordinator.waitForAllReplayFinalizations();
   });
 

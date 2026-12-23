@@ -505,8 +505,19 @@ export class CaptureCoordinator {
           return;
         }
       }
-      if (this.shouldIgnoreEmptyAtlasEnd(trackedEvent) || this.shouldIgnoreEmptyTcgaEnd(trackedEvent)) {
+      const cancelledSetup = isAtlasBlankInactiveEnd(trackedEvent) && isAtlasRootLanding(trackedEvent.url) &&
+        this.tracker.isUnplayedAtlasSetup();
+      if (cancelledSetup || this.shouldIgnoreEmptyAtlasEnd(trackedEvent) || this.shouldIgnoreEmptyTcgaEnd(trackedEvent)) {
         this.tracker.clear(trackedEvent.platform);
+        if (cancelledSetup) {
+          // The renderer may already be recording this room. End that session
+          // without creating a match, a post-game notification or a replay upload.
+          this.deckTracker?.clear(trackedEvent.platform);
+          this.emit("capture:event", compactCaptureEvent({
+            ...trackedEvent,
+            payload: { active: false, reason: "atlas-setup-cancelled", enhancedInsightsSessionStartedAt: session.startedAt }
+          }));
+        }
         await this.stopTimedReplayCapture(trackedEvent.platform, false);
         this.health = {
           ...this.health,
@@ -882,6 +893,16 @@ export class CaptureCoordinator {
     const roomCode = normalizeCaptureNameKey(readPayloadString(event.payload.roomCode));
     if (recent.roomCode && roomCode && recent.roomCode !== roomCode) {
       return false;
+    }
+    // The deciding snapshot also carries firstPlayerId. Its seat-only update
+    // arrives just after publication and has neither a score nor an opponent.
+    // It cannot start another session for the board we just closed. A real
+    // start, changed identity or reset board still takes the usual path.
+    if (event.kind === "match-update" && event.payload.reason === "atlas-websocket-seat" &&
+        !this.tracker.get("atlas") && (recent.terminalResult || recent.finishedBoardScore) &&
+        (recent.roomCode && roomCode === recent.roomCode ||
+          recent.gameInstanceId && event.payload.atlasGameInstanceId === recent.gameInstanceId)) {
+      return true;
     }
     const opponentName = normalizeCaptureNameKey(draft?.opponentName || readPayloadString(event.payload.opponentName));
     const myChampion = normalizeCaptureNameKey(draft?.myChampion || readPayloadString(event.payload.myChampion));
@@ -2685,6 +2706,16 @@ export class CaptureCoordinator {
     const existing = this.recentEventIds.get(id);
     if (existing && now - existing < RECENT_CAPTURE_EVENT_TTL_MS) {
       return true;
+    }
+    // Atlas reuses seat IDs in same-room rematches. Invalidate these before
+    // queueing the start so a seat arriving on the next frame can get through.
+    if (event.platform === "atlas" && event.kind === "match-start" && event.payload.active &&
+        !event.payload.atlasResultKind && !event.payload.endText) {
+      const game = readPayloadString(event.payload.atlasGameInstanceId) || readPayloadString(event.payload.roomCode);
+      if (game) {
+        this.recentEventIds.delete(`atlas-seat:${game}:1st`);
+        this.recentEventIds.delete(`atlas-seat:${game}:2nd`);
+      }
     }
     this.recentEventIds.set(id, now);
     if (this.recentEventIds.size > RECENT_CAPTURE_EVENT_LIMIT) {

@@ -34,8 +34,8 @@ describe("Home launchpad", () => {
     const releaseNotesSource = appSource.slice(releaseNotesStart, releaseNotesEnd);
 
     expect(releaseNotesSource).toContain("version: APP_VERSION_META");
-    expect(releaseNotesSource).toContain("open Coaches to get in touch");
-    expect(releaseNotesSource).toContain("Piltover Archive");
+    expect(releaseNotesSource).toContain("start of your next Atlas match");
+    expect(releaseNotesSource).toContain("empty 0–0 review");
     expect(releaseNotesSource).not.toContain("Search Rules");
     expect(releaseNotesSource).not.toContain("Deck Insights is now the default Insights view");
   });

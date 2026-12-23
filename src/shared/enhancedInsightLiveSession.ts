@@ -73,7 +73,7 @@ function captureGameNumber(event: CaptureEvent): number {
   return Number.isInteger(value) && value >= 1 && value <= 3 ? value : 0;
 }
 
-function captureSessionStartedAt(event: CaptureEvent): string {
+export function captureSessionStartedAt(event: CaptureEvent): string {
   const value = event.payload.enhancedInsightsSessionStartedAt;
   return typeof value === "string" && Number.isFinite(Date.parse(value)) ? value : "";
 }

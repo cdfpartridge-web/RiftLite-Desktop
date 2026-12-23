@@ -218,6 +218,7 @@ import type {
 } from "../shared/types";
 import {
   advanceEnhancedInsightLiveSession,
+  captureSessionStartedAt,
   type EnhancedInsightLiveSession
 } from "../shared/enhancedInsightLiveSession";
 import {
@@ -613,10 +614,10 @@ const LAB_TRAINING_LEGEND_NAMES = new Set(LAB_TRAINING_LEGEND_NAME_BY_CANONICAL.
 const RELEASE_NOTES = {
   version: APP_VERSION_META,
   title: `RiftLite v${APP_VERSION_META}`,
-  intro: "We’re putting together a directory of Riftbound coaches.",
+  intro: "We’ve fixed a match review pop-up that could interrupt the start of your next Atlas match.",
   items: [
-    "If you’d like to be considered for the directory, open Coaches to get in touch.",
-    "You can paste Piltover Archive’s new deck links into Deck Library. Your older links still work too."
+    "Once you’ve finished a match, a late update about who went first won’t reopen its review.",
+    "If you leave an Atlas room before play begins, RiftLite stops recording that setup and skips the empty 0–0 review."
   ]
 };
 const RIOT_LEGAL_NOTICE = `RiftLite was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.`;
@@ -4261,6 +4262,17 @@ function App() {
       .then((state) => setAtlasKnownOpponentHand(state ?? EMPTY_ATLAS_KNOWN_OPPONENT_HAND))
       .catch(() => setAtlasKnownOpponentHand(EMPTY_ATLAS_KNOWN_OPPONENT_HAND));
     const offEvent = window.riftlite.onCaptureEvent((event) => {
+      if (event.platform === "atlas" && event.kind === "match-end" && event.payload.reason === "atlas-setup-cancelled") {
+        const startedAt = captureSessionStartedAt(event);
+        const current = enhancedInsightLiveSessionRef.current;
+        if (!startedAt || current?.platform !== "atlas" || current.sessionStartedAt !== startedAt) return;
+        // Atlas can announce the same start more than once. The active recorder
+        // still holds the first event, so compare the session on each reference.
+        const belongsToSetup = (start?: CaptureEvent | null) => start?.platform === "atlas" &&
+          (captureSessionStartedAt(start) || start.capturedAt) === startedAt;
+        if (belongsToSetup(lastReplayStartEventRef.current)) lastReplayStartEventRef.current = null;
+        if (belongsToSetup(replayVideoRef.current?.startEvent)) void stopReplayVideoForDraft(null);
+      }
       if (event.kind === "match-start") {
         clearPendingReviewFallback();
         postgame.onStart(event);
@@ -6582,6 +6594,11 @@ function App() {
       recorder.start(runtime.chunkMs);
     } else {
       recorder.start();
+    }
+    // Atlas can leave setup while the recording source is still opening.
+    if (lastReplayStartEventRef.current !== event) {
+      void stopReplayVideoForDraft(null);
+      return;
     }
     installReplayVideoFailureGuard(runtime);
     if (runtime.source === "system-window-crop") {
